@@ -1,0 +1,12 @@
+const task=await taskSpace('sku-scroll-fix-20261111');const page=task.page('p1');
+const state=await fetch('http://127.0.0.1:4318/api/state').then(r=>r.json());
+const p=state.projects.find(p=>p.kind==='sets'&&p.multiSku&&p.skus?.length>1);
+if(!p)throw Error('未找到多SKU企划');
+await page.goto('http://127.0.0.1:4318/#sets/'+p.id);
+await page.waitForSelector('[data-action="open-sku-drawer"]');
+await page.click('[data-action="open-sku-drawer"]');
+const before=await page.evaluate(()=>{const el=document.querySelector('.sku-drawer-scroll');document.querySelectorAll('.sku-editor').forEach(d=>d.open=true);return {clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,editorsInside:el.querySelectorAll('.sku-editor').length,allEditors:document.querySelectorAll('.sku-editor').length}});
+await page.hover('.sku-drawer-scroll');await page.mouse.wheel(0,650);
+const after=await page.evaluate(()=>{const el=document.querySelector('.sku-drawer-scroll');return {scrollTop:el.scrollTop,clientHeight:el.clientHeight,scrollHeight:el.scrollHeight}});
+console.log({before,after});if(!after.scrollTop||before.editorsInside!==before.allEditors)throw Error('滚动验证失败');
+await task.finish({keep:[]});

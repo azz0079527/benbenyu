@@ -1,0 +1,21 @@
+data/
+.env
+*.log
+node_modules/
+dist/
+
+# Private settings and runtime artifacts
+.env.*
+!.env.example
+backups/
+output/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.pem
+*.key
+*.p12
+*.pfx
+.DS_Store
+Thumbs.db

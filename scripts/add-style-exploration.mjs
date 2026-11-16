@@ -1,0 +1,13 @@
+import {readFile,writeFile} from 'node:fs/promises';
+const ui=new URL('../public/app.js',import.meta.url);let s=await readFile(ui,'utf8');
+const helper=`function styleExploration(p){if(!p.styleDirections?.length)return '';return \`<section class="style-exploration"><h3>为这个商品探索的视觉方向</h3><p>以下是未来创作建议。选中一个方向后，再开始套图策划。</p>\${p.styleDirections.map(d=>\`<article class="direction-card \${p.selectedStyleDirectionId===d.id?'chosen':''}"><h4>\${esc(d.title)}</h4><p>\${esc(d.reason)}</p><dl>\${[['palette','配色'],['lighting','光线'],['scene','背景与场景'],['composition','构图']].map(([k,n])=>\`<dt>\${n}</dt><dd>\${esc(d[k])}</dd>\`).join('')}</dl>\${btn('choose-direction',p.selectedStyleDirectionId===d.id?'✓ 已选中':'选择这个方向','outline',\`data-id="\${d.id}"\`)}</article>\`).join('')}\${btn('custom-direction',p.selectedStyleDirectionId==='custom'?'✓ 已确认自定义风格':'使用下方自定义风格','text-button')}</section>\`;}
+`;
+if(!s.includes('function styleExploration('))s=s.replace('function workbench(){',helper+'function workbench(){');
+s=s.replace('<h3 class="small-title">视觉方向</h3>','${styleExploration(p)}<h3 class="small-title">预设与自定义视觉方向</h3>');
+s=s.replace("else if(a==='choose-style'){draft.style=b.dataset.style;markDirty();render();}","else if(a==='choose-style'){draft.style=b.dataset.style;draft.selectedStyleDirectionId='custom';markDirty();render();}\n  else if(a==='choose-direction'){const d=draft.styleDirections.find(d=>d.id===b.dataset.id);if(!d)throw new Error('该方向已更新，请刷新');draft.selectedStyleDirectionId=d.id;draft.style=`${d.title}。配色：${d.palette}。光线：${d.lighting}。背景与场景：${d.scene}。构图：${d.composition}。保持商品自身外观与颜色一致。`;markDirty();render();}\n  else if(a==='custom-direction'){if(!draft.style.trim())throw new Error('请先填写风格描述');draft.selectedStyleDirectionId='custom';markDirty();render();}");
+s=s.replace("draft[k]=['count']", "if(k==='style'&&draft.styleDirections?.length)draft.selectedStyleDirectionId=null;draft[k]=['count']");
+s=s.replace('AI帮写完成，六项商品资料已保存','AI帮写完成，请从三个视觉方向中选择一个');
+await writeFile(ui,s);
+const tf=new URL('../test/text-flow.test.mjs',import.meta.url);s=await readFile(tf,'utf8');s=s.replace("style:'柔和侧光与留白'","styleDirections:['清透极简','浪漫晚宴','艺术色块'].map(title=>({title,reason:'突出杯身与紫色结构',palette:'紫色与米白',lighting:'柔和侧逆光',scene:'干净桌面',composition:'留白近景'}))");
+s=s.replace("assert.ok(p.brief.endsWith('6. 视觉风格\\n'+p.style));", "assert.equal(p.styleDirections.length,3);assert.equal(p.selectedStyleDirectionId,null);assert.ok(p.brief.includes('可探索方向，待选择'));await api(`/api/projects/${p.id}/plan`,'POST',{},400);p.selectedStyleDirectionId=p.styleDirections[1].id;p.style='浪漫晚宴，柔和侧光';p=await api(`/api/projects/${p.id}`,'PUT',p);assert.equal(p.selectedStyleDirectionId,'direction-2');");
+await writeFile(tf,s);

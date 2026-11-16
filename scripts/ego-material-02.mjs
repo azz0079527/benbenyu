@@ -1,0 +1,12 @@
+const task=await taskSpace(4),page=task.page('p1');
+await page.selectOption('select[data-field="material"]','__custom__');
+await page.waitForSelector('input[aria-label="自定义材质"]');
+await page.fill('input[aria-label="自定义材质"]','水晶玻璃');
+await page.waitForFunction(()=>document.querySelector('[data-field="brief"]').value.includes('已选材质：水晶玻璃'),undefined,{timeout:10000});
+console.log(await page.evaluate(()=>({material:document.querySelector('input[aria-label="自定义材质"]').value,brief:document.querySelector('[data-field="brief"]').value})));
+await page.selectOption('select[data-field="material"]','高硼硅');
+await page.waitForFunction(()=>{const b=document.querySelector('[data-field="brief"]').value;return b.includes('已选材质：高硼硅')&&!b.includes('水晶玻璃');},undefined,{timeout:10000});
+await page.reload();
+await page.waitForSelector('select[data-field="material"]');
+console.log(await page.evaluate(()=>({restoredMaterial:document.querySelector('select[data-field="material"]').value,brief:document.querySelector('[data-field="brief"]').value})));
+await task.finish({keep:[]});

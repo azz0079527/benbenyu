@@ -1,0 +1,10 @@
+const task=await taskSpace(11),page=task.page('p1');
+await page.click('#project-space-form [data-action="close-dialog"]');
+console.log(await page.evaluate(()=>({closed:!document.querySelector('#dialog').open,functionSelected:document.querySelector('[data-gallery-group="function"]').getAttribute('aria-pressed')})));
+await page.reload();await page.waitForSelector('[data-gallery-group="project"]');await page.click('[data-gallery-group="project"]');
+await page.fill('#project-space-name','项目窗口自定义验证');await page.click('#project-space-form [type="submit"]');
+await page.waitForFunction(()=>!document.querySelector('#dialog').open);
+console.log(await page.evaluate(()=>({projectSelected:document.querySelector('[data-gallery-group="project"]').getAttribute('aria-pressed'),name:document.querySelector('.project-space-current')?.innerText})));
+const fs=await import('node:fs/promises'),file='D:/电商/APP/chatGPT/shiguang-studio/output/planning-preview/project-space-fixture.json',fixture=JSON.parse(await fs.readFile(file,'utf8'));
+const state=await fetch('http://127.0.0.1:4318/api/state').then(r=>r.json());fixture.spaceId=state.projects.find(p=>p.id===fixture.id).projectSpaceId;await fs.writeFile(file,JSON.stringify(fixture));console.log({savedName:state.projectSpaces.find(s=>s.id===fixture.spaceId).name});
+await task.finish({keep:[]});

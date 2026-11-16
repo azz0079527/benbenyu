@@ -1,0 +1,10 @@
+import {readFile,writeFile} from 'node:fs/promises';
+const f=new URL('../test/text-flow.test.mjs',import.meta.url);let s=await readFile(f,'utf8');
+s=s.replace("if(!prompt.includes('输出 {\"cards\"'))","if(!prompt.includes('输出 {\"cards\"')&&!prompt.includes('仅生成可探索的视觉方向'))").replace("'视觉风格','用户选择或填写的视觉风格',",'');
+s=s.replace("'5. 具体参数','6. 视觉风格'","'5. 具体参数'");
+s=s.replace('assert.equal(p.styleDirections.length,3);',"assert.equal(p.styleDirections,undefined);assert.ok(!p.brief.includes('6. 视觉风格'));const originalBrief=p.brief;const visual=await api(`/api/projects/${p.id}/visual`,'POST',{});p=visual.project;assert.equal(p.brief,originalBrief);assert.equal(p.visualTiming.status,'succeeded');assert.equal(p.analysisTiming.status,'succeeded');assert.equal(p.styleDirections.length,3);");
+s=s.replace("assert.ok(p.brief.includes('可探索方向，待选择'));",'');
+s=s.replace('assert.equal(calls,2)','assert.equal(calls,3)').replace('assert.equal(calls,3);\n    const savedBrief','assert.equal(calls,3);\n    const savedBrief');
+s=s.replace("assert.equal(local.brief,savedBrief);assert.equal(calls,3)","assert.equal(local.brief,savedBrief);assert.equal(calls,4)").replace("{},500);assert.equal(calls,3)","{},500);assert.equal(calls,4)");
+await writeFile(f,s);
+const ui=new URL('../public/app.js',import.meta.url);s=await readFile(ui,'utf8');s=s.replace('button[data-action="analyze"],','button[data-action="analyze"],button[data-action="visual-analyze"],');await writeFile(ui,s);

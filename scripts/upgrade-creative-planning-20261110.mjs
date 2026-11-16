@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+const file=new URL('../lib/gallery.mjs',import.meta.url);
+let source=fs.readFileSync(file,'utf8');
+source=source.replace('。选定视觉风格：${p.style}。平台：','。视觉偏好与探索参考（按下述边界使用）：${p.style}。平台：');
+source=source.replace('${p.style}。全套共享配色与光线，保持商品外形、颜色、标识和比例一致。画面表达可变化，商品事实仅用已提供资料。','${p.style}。全套共享主题气质与协调色系，允许各图有独立光线、背景和信息编排，保持商品外形、颜色、标识和比例一致。画面表达可变化，商品事实仅用已提供资料。\\n${creativeDirectionGuidance(p)}');
+const before='整套统一视觉指导：${p.globalVisualDirection||p.style}\\n${aplusSupplement(p)}';
+if(!source.includes(before))throw new Error('Final generation context missing');
+source=source.replace(before,'整套统一视觉指导：${p.globalVisualDirection||p.style}\\n${creativeDirectionGuidance(p)}\\n${aplusSupplement(p)}');
+fs.writeFileSync(file,source);
+const appFile=new URL('../public/app.js',import.meta.url);
+let app=fs.readFileSync(appFile,'utf8');
+app=app.replace('配色：${d.palette}。光线：${d.lighting}。背景与场景：${d.scene}。构图：${d.composition}。保持商品自身外观与颜色一致。','配色：${d.palette}。光线参考：${d.lighting}。可探索场景：${d.scene}。构图示例：${d.composition}。以上为整套创意参考，各图按目的独立延展场景与版式。保持商品自身外观与颜色一致。');
+fs.writeFileSync(appFile,app);

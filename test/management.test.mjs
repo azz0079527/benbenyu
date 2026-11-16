@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {FEATURES} from '../lib/management.mjs';
+test('用户权限、积分定价、原子预扣、失败退款、重试、文本计费及重启持久化',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'shelfie-management-'));let child,base,failImage=false,badText=false,imageCalls=0;const textModelsSeen=[];
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNeoAAAAASUVORK5CYII=';
+ const mock=http.createServer(async(req,res)=>{let requestBody='';for await(const chunk of req)requestBody+=chunk;res.setHeader('Content-Type','application/json');if(req.url.includes('chat/')){textModelsSeen.push(JSON.parse(requestBody).model);res.end(JSON.stringify({choices:[{message:{content:badText?'not json':JSON.stringify({prompt:'柔和自然光，保持商品外观'})}}]}));return;}imageCalls++;if(failImage){res.writeHead(503);res.end('{}');}else res.end(JSON.stringify({data:[{b64_json:png}]}));});
+ await new Promise(r=>mock.listen(0,'127.0.0.1',r));
+ async function start(){
+  child=spawn(process.execPath,['server.mjs'],{cwd:new URL('../',import.meta.url),env:{...process.env,PORT:'0',STUDIO_DATA_DIR:dir,ALLOW_MODEL_REQUESTS:'1',ALLOW_TEXT_REQUESTS:'1',AI_BASE_URL:`http://127.0.0.1:${mock.address().port}/v1`,AI_API_KEY:'fake-management-secret',AI_TEXT_MODEL:'mock-text',AI_IMAGE_MODEL:'mock-image',AI_IMAGE_BASE_URL:'',AI_IMAGE_API_KEY:''},stdio:['ignore','pipe','pipe'],windowsHide:true});
+  base=await new Promise((resolve,reject)=>{let log='';const timer=setTimeout(()=>reject(Error('启动超时')),10000);child.stdout.on('data',b=>{log+=b;const m=log.match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});child.on('error',reject);child.on('exit',code=>{if(code)reject(Error('服务退出 '+code));});});
+ }
+ async function stop(){if(child?.exitCode===null)await new Promise(r=>{child.once('exit',r);child.kill();});}
+ async function call(route,method='GET',body,cookie,status=200){const r=await fetch(base+route,{method,headers:{'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:body?JSON.stringify(body):undefined});const data=await r.json();assert.equal(r.status,status,JSON.stringify(data));return {data,cookie:r.headers.get('set-cookie')?.split(';')[0]};}
+ async function settled(id,cookie){for(let i=0;i<100;i++){const {data}=await call('/api/state','GET',undefined,cookie);const jobs=data.jobs.filter(j=>j.batchId===id);if(jobs.length&&jobs.every(j=>['succeeded','failed'].includes(j.status)))return jobs;await new Promise(r=>setTimeout(r,25));}throw Error('生成超时');}
+ try{
+  await start();await call('/api/admin/overview','GET',undefined,undefined,401);
+  await call('/api/account/billing','GET',undefined,undefined,401);
+  const admin=await call('/api/auth/setup','POST',{username:'admin',password:'Administrator-938!'},undefined,201),ac=admin.cookie;
+  const {data:{user:member}}=await call('/api/auth/users','POST',{username:'member',name:'成员甲',password:'Member-938!'},ac,201);
+  const {cookie:mc}=await call('/api/auth/login','POST',{username:'member',password:'Member-938!',remember:true});
+  for(const route of ['/api/admin/overview','/api/admin/ledger','/api/admin/activities'])await call(route,'GET',undefined,mc,403);
+  const prices=Object.fromEntries(FEATURES.map(f=>[f.key,0]));prices.image_smart=7;prices.text_polish=3;
+  await call('/api/admin/prices','POST',{prices},mc,403);await call('/api/admin/prices','POST',{prices},ac);
+  await call('/api/admin/prices','POST',{prices:{...prices,image_smart:-1}},ac,400);
+  const estimateDraft={kind:'sets',assetIds:[],mainCount:1,detailCount:3,resolution:'2K',globalImageModel:'estimate-model',executionMode:'auto'};
+  await call('/api/account/plan-estimate','POST',estimateDraft,undefined,401);
+  await call('/api/admin/prices','POST',{prices:{...prices,text_plan:5},rules:[{feature:'*',model:'estimate-model',resolution:'2K',cost:12}]},ac);
+  const estimate=(await call('/api/account/plan-estimate','POST',estimateDraft,mc)).data;
+  assert.equal(estimate.total,0);assert.equal(estimate.imageCount,0);assert.equal(estimate.imageCost,0);assert.equal(estimate.immediate,0);
+  assert.equal((await call('/api/account/summary','GET',undefined,mc)).data.wallet.balance,0);
+  assert.equal((await call('/api/account/plan-estimate','POST',{...estimateDraft,executionMode:'confirm'},mc)).data.immediate,0);
+  await call('/api/admin/prices','POST',{prices,rules:[]},ac);
+  const billing=(await call('/api/account/billing','GET',undefined,mc)).data;
+  assert.equal(billing.rows.find(r=>r.feature==='image_smart'&&r.model==='mock-image'&&r.resolution==='2K').cost,7);
+  assert.equal(billing.rows.find(r=>r.feature==='text_polish'&&r.model==='mock-text').cost,3);
+  assert.ok(!JSON.stringify(billing).includes('fake-management-secret'));
+  const credit={amount:10,reason:'测试初始分配',requestId:crypto.randomUUID()};
+  await call(`/api/admin/users/${member.id}/points`,'POST',credit,ac);await call(`/api/admin/users/${member.id}/points`,'POST',credit,ac);
+  assert.equal((await call('/api/account/summary','GET',undefined,mc)).data.wallet.balance,10);
+  await call(`/api/admin/users/${member.id}/points`,'POST',{amount:-11,reason:'不能透支',requestId:crypto.randomUUID()},ac,400);
+  const {data:project}=await call('/api/projects','POST',{kind:'smart',product:'测试商品',assetIds:[],mode:'live',smart:{prompt:'自然光下的商品',quantity:2}},mc,201);
+  const generate=()=>call(`/api/projects/${project.id}/smart-generate`,'POST',{requestId:crypto.randomUUID(),updatedAt:project.updatedAt},mc,202);
+  await call(`/api/projects/${project.id}/smart-generate`,'POST',{requestId:crypto.randomUUID(),updatedAt:project.updatedAt},mc,402);
+  let w=(await call('/api/account/summary','GET',undefined,mc)).data.wallet;assert.equal(w.balance,10);assert.equal(w.reserved,0);assert.equal(imageCalls,0);
+  const {data:p}=await call(`/api/projects/${project.id}`,'PUT',{...project,smart:{...project.smart,quantity:1}},mc);
+  const requestId=crypto.randomUUID(),submission={requestId,updatedAt:p.updatedAt};
+  const {data:queued}=await call(`/api/projects/${p.id}/smart-generate`,'POST',submission,mc,202);await settled(queued.batchId,mc);
+  await call(`/api/projects/${p.id}/smart-generate`,'POST',submission,mc);
+  w=(await call('/api/account/summary','GET',undefined,mc)).data.wallet;assert.equal(w.balance,3);assert.equal(w.totalSpent,7);assert.equal(w.reserved,0);assert.equal(imageCalls,1);
+  await call(`/api/admin/users/${member.id}/points`,'POST',{amount:10,reason:'测试再次分配',requestId:crypto.randomUUID()},ac);
+  failImage=true;const {data:failed}=await call(`/api/projects/${p.id}/smart-generate`,'POST',{requestId:crypto.randomUUID(),updatedAt:p.updatedAt},mc,202);const failedJobs=await settled(failed.batchId,mc);assert.equal(failedJobs[0].status,'failed');
+  w=(await call('/api/account/summary','GET',undefined,mc)).data.wallet;assert.equal(w.balance,13);assert.equal(w.totalSpent,7);assert.equal(w.reserved,0);
+  failImage=false;await call('/api/jobs/'+failedJobs[0].id+'/retry','POST',{},mc,202);await settled(failed.batchId,mc);
+  w=(await call('/api/account/summary','GET',undefined,mc)).data.wallet;assert.equal(w.balance,6);assert.equal(w.totalSpent,14);
+  await call(`/api/projects/${p.id}/smart-polish`,'POST',{},mc);
+  w=(await call('/api/account/summary','GET',undefined,mc)).data.wallet;assert.equal(w.balance,3);assert.equal(w.totalSpent,17);
+  badText=true;await call(`/api/projects/${p.id}/smart-polish`,'POST',{},mc,500);
+  w=(await call('/api/account/summary','GET',undefined,mc)).data.wallet;assert.equal(w.balance,3);assert.equal(w.totalSpent,17);assert.equal(w.reserved,0);
+  const {data:overview}=await call('/api/admin/overview','GET',undefined,ac);assert.equal(overview.stats.spent,17);assert.equal(overview.users.find(u=>u.id===member.id).wallet.totalSpent,17);
+  const {data:logs}=await call('/api/admin/activities?userId='+member.id,'GET',undefined,ac);assert.ok(logs.items.some(a=>a.action==='图片生成失败'));assert.ok(logs.items.every(a=>a.userId===member.id));assert.ok(!JSON.stringify(logs).includes('fake-management-secret'));assert.ok(!JSON.stringify(logs).includes('Member-938!'));
+  const {data:tasks}=await call(`/api/admin/users/${member.id}/tasks`,'GET',undefined,ac);assert.equal(tasks.total,4);assert.ok(tasks.items.every(j=>j.userId===member.id));
+  const textTasks=(await call('/api/admin/ops/tasks?taskType=text&userId='+member.id,'GET',undefined,ac)).data;
+  assert.equal(textTasks.total,2);assert.ok(textTasks.items.every(t=>t.kind==='text'&&t.feature==='text_polish'&&t.model==='mock-text'&&t.projectId===p.id));
+  assert.ok(textTasks.items.some(t=>t.status==='succeeded'&&t.billingStatus==='consumed'&&t.points===3));
+  assert.ok(textTasks.items.some(t=>t.status==='failed'&&t.billingStatus==='refunded'));
+  assert.equal((await call('/api/admin/ops/tasks?taskType=image&userId='+member.id,'GET',undefined,ac)).data.total,2);
+  assert.equal((await call('/api/admin/ops/tasks?taskType=text&userId='+member.id+'&status=failed','GET',undefined,ac)).data.total,1);
+  await call('/api/batches/'+queued.batchId,'DELETE',undefined,mc);assert.equal((await call('/api/account/summary','GET',undefined,mc)).data.wallet.totalSpent,17);
+  await stop();await start();w=(await call('/api/account/summary','GET',undefined,mc)).data.wallet;assert.equal(w.balance,3);assert.equal(w.totalSpent,17);
+  await call('/api/settings/models','GET',undefined,mc,403);
+  await call('/api/settings/models','POST',{type:'text',model:'unauthorized',enabled:true},mc,403);
+  const original=(await call('/api/settings/models','GET',undefined,ac)).data.models.find(m=>m.type==='text');
+  await call('/api/settings/models','POST',{type:'text',model:'mock-text-backup',enabled:true},ac);
+  await call('/api/settings/models','POST',{id:original.id,enabled:false},ac);
+  const switched=(await call('/api/state','GET',undefined,mc)).data;
+  assert.equal(switched.settings.textModel,'mock-text-backup');assert.ok(!JSON.stringify(switched.settings).includes('fake-management-secret'));
+  badText=false;await call(`/api/projects/${p.id}/smart-polish`,'POST',{},mc);
+  assert.equal(textModelsSeen.at(-1),'mock-text-backup');
+  const backup=(await call('/api/settings/models','GET',undefined,ac)).data.models.find(m=>m.model==='mock-text-backup');
+  await call('/api/settings/models','POST',{id:backup.id,enabled:false},ac);
+  assert.equal((await call('/api/state','GET',undefined,mc)).data.settings.textReady,false);
+  await stop();await start();
+  assert.equal((await call('/api/state','GET',undefined,mc)).data.settings.textModel,'');
+ }finally{await stop();await new Promise(r=>mock.close(r));assert.equal(path.dirname(path.resolve(dir)),path.resolve(tmpdir()));await rm(dir,{recursive:true,force:true});}
+});

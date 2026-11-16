@@ -1,0 +1,10 @@
+const task=await taskSpace(2),page=task.page('p1');
+await page.click('[data-action="toggle-output-type"][data-id="white"]');
+await page.fill('#custom-type-name','极光流光色彩美学');
+await page.fill('#custom-type-goal','使用蓝紫极光背景，保留商品真实形态。');
+await page.selectOption('#custom-type-kind','detail');
+await page.click('[data-action="add-custom-type"]');
+console.log(await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/output/planning-preview/free-type-picker.png'}));
+await page.click('[data-action="complete-type-picker"]');
+await page.click('[data-action="free-count"][data-delta="1"] >> nth=0');
+console.log(await page.snapshot());

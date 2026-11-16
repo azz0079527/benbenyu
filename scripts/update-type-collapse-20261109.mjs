@@ -1,0 +1,13 @@
+import fs from 'node:fs';
+const file=new URL('../public/app.js',import.meta.url);
+let source=fs.readFileSync(file,'utf8');
+source=source.replace('let pickerItems=null,pickerReturnFocus=null;','let pickerItems=null,pickerReturnFocus=null;\nlet pickerExpandedGroups=new Set();');
+const start=source.indexOf("${[['main','商品主图']");
+const end=source.indexOf('<section class="picker-custom-list">',start);
+if(start<0||end<0)throw new Error('Catalog template missing');
+source=source.slice(0,start)+'${typeCatalogGroups()}'+source.slice(end);
+const helper=`function typeCatalogGroups(){return [['main','商品主图',6],['conversion','核心转化详情页',14],['trust','信任背书详情页',4],['marketing','营销素材',4]].map(([kind,title,limit])=>{const items=(state.config.outputTypes||[]).filter(t=>(t.group||(t.outputKind==='detail'?'conversion':'main'))===kind),expanded=pickerExpandedGroups.has(kind);return \`<section class="type-catalog-group" data-type-group="\${kind}"><h3>\${title}</h3><div class="type-catalog-grid" id="type-catalog-\${kind}">\${(expanded?items:items.slice(0,limit)).map(t=>{const selected=pickerItems.some(p=>p.typeId===t.id);return \`<button data-action="toggle-output-type" data-id="\${t.id}" class="type-catalog-option \${selected?'selected':''}" aria-pressed="\${selected}"><strong>\${esc(t.name)}\${selected?' ✓':''}</strong><span>\${esc(t.goal)}</span></button>\`;}).join('')}</div>\${items.length>limit?\`<button class="type-catalog-more" data-action="toggle-type-group" data-group="\${kind}" aria-expanded="\${expanded}" aria-controls="type-catalog-\${kind}">\${expanded?'收起':'更多'} <span aria-hidden="true">\${expanded?'⌃':'⌄'}</span></button>\`:''}</section>\`;}).join('');}\n`;
+source=source.replace('function typePicker(){',helper+'function typePicker(){');
+source=source.replace('pickerReturnFocus=document.activeElement;pickerItems=existingFreeTypes(draft);','pickerReturnFocus=document.activeElement;pickerExpandedGroups=new Set();pickerItems=existingFreeTypes(draft);');
+source=source.replace("  else if(a==='toggle-output-type')", "  else if(a==='toggle-type-group'){const group=b.dataset.group,expanded=pickerExpandedGroups.has(group);if(expanded)pickerExpandedGroups.delete(group);else pickerExpandedGroups.add(group);renderTypePicker();const toggle=document.querySelector('[data-action=\"toggle-type-group\"][data-group=\"'+group+'\"]');if(expanded)toggle?.closest('.type-catalog-group')?.scrollIntoView({block:'nearest'});toggle?.focus({preventScroll:true});}\n  else if(a==='toggle-output-type')");
+fs.writeFileSync(file,source);

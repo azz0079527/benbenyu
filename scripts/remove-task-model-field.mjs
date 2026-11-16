@@ -1,0 +1,12 @@
+import fs from 'node:fs';
+const path=new URL('../public/app.js',import.meta.url);
+let source=fs.readFileSync(path,'utf8');
+const start=source.indexOf("${field('任务图片模型（留空继承全局）'");
+const end=source.indexOf('<details><summary>任务参考图',start);
+if(start<0||end<0)throw Error('Task model field missing');
+source=source.slice(0,start)+source.slice(end);
+fs.writeFileSync(path,source);
+const testPath=new URL('../test/gallery-render.test.mjs',import.meta.url);
+let test=fs.readFileSync(testPath,'utf8').replace("'任务图片模型',",'');
+test=test.replace("assert.equal((html.match(/class=\"plan-card\"/g)","assert.ok(!html.includes('任务图片模型'));assert.ok(!html.includes('data-key=\"model\"'));\n  assert.equal((html.match(/class=\"plan-card\"/g)");
+fs.writeFileSync(testPath,test);

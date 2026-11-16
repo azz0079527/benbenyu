@@ -1,0 +1,10 @@
+const task=await taskSpace('shelfie-batch-grid-20261110'),page=task.page('p1');console.log({spaceId:task.spaceId});
+await page.goto('http://127.0.0.1:4318/#sets/0c850291-0e99-48ed-ad08-6599757007b3');
+await page.waitForSelector('.batch-images-footer');
+console.log(await page.evaluate(()=>({columns:getComputedStyle(document.querySelector('.compact-batch-images')).gridTemplateColumns,buttons:document.querySelectorAll('[data-action="toggle-batch-images"]').length})));
+await page.click('[data-action="close-plan-drawer"]');
+await page.click('[data-action="toggle-batch-images"] >> nth=0');
+console.log(await page.evaluate(()=>({hidden:document.querySelector('.compact-batch-images').hidden,label:document.querySelector('[data-action="toggle-batch-images"]').textContent})));
+await page.click('[data-action="toggle-batch-images"] >> nth=0');
+console.log(await page.evaluate(()=>({expanded:!document.querySelector('.compact-batch-images').hidden})));
+await task.finish({keep:[]});

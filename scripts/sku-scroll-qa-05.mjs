@@ -1,0 +1,2 @@
+const task=await taskSpace('sku-scroll-fix-20261111');const page=task.page('p1');
+const result=await page.evaluate(()=>{const e=document.querySelector('.sku-drawer-scroll');e.scrollTop=450;return {scrollTop:e.scrollTop,clientHeight:e.clientHeight,scrollHeight:e.scrollHeight,editors:e.querySelectorAll('.sku-editor').length,footerVisible:document.querySelector('#sku-drawer>footer').getBoundingClientRect().bottom<=innerHeight}});console.log(result);if(!result.scrollTop)throw Error('滚动验证失败');await task.finish({keep:[]});

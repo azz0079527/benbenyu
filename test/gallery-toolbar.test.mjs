@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+test('作品筛选区分演示、功能和关键词，并支持项目分组',async()=>{
+  const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace('await refresh();await navigate();','');
+  const context=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){}},setInterval(){},console});
+  vm.runInContext(source,context);
+  vm.runInContext(`draft={id:'a',kind:'sets'};state={projects:[{id:'a',kind:'sets',product:'玻璃杯'},{id:'b',kind:'sets',product:'餐盘'},{id:'c',kind:'single'}],jobs:[{id:'1',projectId:'a',title:'杯子',mode:'live'},{id:'2',projectId:'b',title:'餐盘',mode:'live'},{id:'3',projectId:'a',title:'演示',mode:'demo'},{id:'4',projectId:'c',mode:'live'}]};`,context);
+  assert.equal(vm.runInContext('galleryJobs().length',context),2);
+  assert.equal(vm.runInContext('gallerySource="examples";galleryJobs()[0].id',context),'3');
+  assert.equal(vm.runInContext('gallerySource="results";galleryQuery="餐盘";galleryJobs()[0].id',context),'2');
+  assert.equal(vm.runInContext('galleryQuery="不存在";galleryJobs().length',context),0);
+  assert.match(vm.runInContext('galleryContent()',context),/暂无匹配作品/);
+  assert.doesNotMatch(vm.runInContext('galleryToolbar()',context),/免费|提示词/);
+  assert.equal(vm.runInContext("defaultProjectSpaceName('玻璃杯',new Date('2026-11-08T11:35:00Z'))",context),'玻璃杯_20261108_1935');
+  assert.equal(vm.runInContext("defaultProjectSpaceName('',new Date('2026-11-08T11:35:00Z'))",context),'Shelfie_20261108_1935');
+  assert.equal(vm.runInContext("defaultProjectSpaceName('长'.repeat(100)).length",context),50);
+  vm.runInContext("state.projectSpaces=[{id:'space',name:'自定义项目'}];state.projects[0].projectSpaceId='space';galleryQuery='';galleryGrouping='project';galleryJobBlocks=()=>'<div>图片</div>'",context);
+  assert.match(vm.runInContext('galleryContent()',context),/<h3>自定义项目<\/h3>/);
+});

@@ -1,0 +1,33 @@
+import { authenticatedFetch as fetch } from './helpers/authenticated-fetch.mjs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {talentConfig,talentPrompt} from '../lib/talent.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url));
+test('模特属性与基准照提示约束',()=>{const c=talentConfig();assert.equal(c.age,'青年');assert.throws(()=>talentConfig({age:'invalid'}),/无效/);assert.throws(()=>talentConfig({details:'x'.repeat(301)}),/300/);assert.match(talentPrompt({...c,age:'儿童'}),/衣着与年龄相宜/);assert.match(talentPrompt(c),/全身正面/);});
+test('模特文生图任务去重、失败恢复、候选保存、跨企划复用、重启持久化与费用锁',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'shelfie-talent-'));const calls=[];let child,base,gate,gateReady,release;
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNeoAAAAASUVORK5CYII=';
+ const mock=http.createServer(async(req,res)=>{const chunks=[];for await(const c of req)chunks.push(c);const data=JSON.parse(Buffer.concat(chunks).toString());calls.push({url:req.url,data});if(gate){gateReady();await gate;}res.setHeader('content-type','application/json');if(data.prompt.includes('故障测试')){res.writeHead(503);res.end('{}');return;}res.end(JSON.stringify({data:[{b64_json:png}]}));});
+ const boot=async allowed=>{child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:'0',STUDIO_DATA_DIR:dir,ALLOW_MODEL_REQUESTS:allowed?'1':'0',AI_BASE_URL:`http://127.0.0.1:${mock.address().port}/v1`,AI_API_KEY:'mock',AI_TEXT_MODEL:'mock',AI_IMAGE_MODEL:'mock-image',AI_IMAGE_BASE_URL:'',AI_IMAGE_API_KEY:''},stdio:['ignore','pipe','pipe'],windowsHide:true});base=await new Promise((resolve,reject)=>{let s='';const timer=setTimeout(()=>reject(Error('启动超时')),10000);child.stdout.on('data',b=>{s+=b;const m=s.match(/http:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});child.on('error',reject);});};
+ const stop=async()=>{if(child?.exitCode===null){const done=new Promise(r=>child.once('exit',r));child.kill();await done;}};
+ const api=async(url,method='GET',data,status=200)=>{const r=await fetch(base+url,{method,headers:data?{'content-type':'application/json'}:{},body:data?JSON.stringify(data):undefined});const out=await r.json();assert.equal(r.status,status,JSON.stringify(out));return out;};
+ const settle=async id=>{for(let i=0;i<100;i++){const state=await api('/api/state'),j=state.talentJobs.find(j=>j.id===id);if(j&&!['queued','running'].includes(j.status))return {j,state};await new Promise(r=>setTimeout(r,30));}throw Error('生成超时');};
+ try{await new Promise(r=>mock.listen(0,'127.0.0.1',r));await boot(true);
+ const p=await api('/api/projects','POST',{kind:'clothing'},201),other=await api('/api/projects','POST',{kind:'sets'},201);const data={projectId:p.id,requestId:crypto.randomUUID(),config:{gender:'女',age:'青年',appearance:'亚洲人',body:'标准',details:'黑色齐肩发'},name:'通勤模特'};
+ await api('/api/talent-jobs','POST',{...data,projectId:other.id},400);await api('/api/talent-jobs','POST',{...data,config:{age:'invalid'}},400);assert.equal(calls.length,0);
+ gate=new Promise(r=>release=r);const started=new Promise(r=>gateReady=r);const j=await api('/api/talent-jobs','POST',data,202);await started;
+ const repeated=await api('/api/talent-jobs','POST',data);assert.equal(j.id,repeated.id);await api('/api/talent-jobs','POST',{...data,requestId:crypto.randomUUID()},409);assert.equal(calls.length,1);release();gate=null;
+ const {j:done,state}=await settle(j.id);assert.equal(done.status,'succeeded');assert.equal(calls[0].url,'/v1/images/generations');assert.equal(calls[0].data.n,1);assert.equal(calls[0].data.model,'mock-image');assert.equal(calls[0].data.image,undefined);assert.match(calls[0].data.prompt,/黑色齐肩发/);
+ const a=state.assets.find(a=>a.id===done.resultId);assert.equal(a.source,'ai-talent');assert.equal(a.talentConfig.details,'黑色齐肩发');assert.equal(state.jobs.length,0);assert.equal(state.projects.find(x=>x.id===p.id).modelAssetId,'');
+ const reused=await api('/api/projects','POST',{kind:'clothing',modelAssetId:a.id},201);assert.equal(reused.modelAssetId,a.id);const image=await fetch(base+a.url);assert.equal(image.status,200);
+ const failed=await api('/api/talent-jobs','POST',{...data,requestId:crypto.randomUUID(),config:{details:'故障测试'}},202);assert.equal((await settle(failed.id)).j.status,'failed');
+ const retry=await api('/api/talent-jobs','POST',{...data,requestId:crypto.randomUUID()},202);assert.equal((await settle(retry.id)).j.status,'succeeded');assert.equal(calls.length,3);
+ await stop();await boot(false);const restored=await api('/api/state');assert.equal(restored.talentJobs.length,3);assert.ok(restored.assets.some(x=>x.id===a.id));await api('/api/talent-jobs','POST',{...data,requestId:crypto.randomUUID()},500);assert.equal(calls.length,3);
+ }finally{release?.();await stop();mock.closeAllConnections();await new Promise(r=>mock.close(r));assert.equal(path.dirname(path.resolve(dir)),path.resolve(tmpdir()));assert.ok(path.basename(dir).startsWith('shelfie-talent-'));await rm(dir,{recursive:true,force:true});}
+});

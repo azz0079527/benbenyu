@@ -1,0 +1,64 @@
+{
+  "name": "shiguang-studio",
+  "version": "0.1.2",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "check": "node --check server.mjs && node --check lib/provider.mjs && node --check lib/store.mjs && node --check public/app.js && node --check desktop/main.cjs && node --check desktop/worker.mjs",
+    "test": "node --test test/*.test.mjs",
+    "desktop": "electron .",
+    "build:win": "electron-builder --win nsis --x64"
+  },
+  "main": "desktop/main.cjs",
+  "description": "Shelfie：AI 商品视觉创作台",
+  "author": "Shelfie",
+  "build": {
+    "appId": "cn.shiguang.studio",
+    "productName": "Shelfie",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "desktop/**/*",
+      "public/**/*",
+      "lib/**/*",
+      "config/**/*",
+      "server.mjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "desktop/icon.ico",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Shelfie",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Shelfie-Setup-${version}.${ext}",
+      "installerLanguages": [
+        "zh_CN"
+      ],
+      "installerIcon": "desktop/icon.ico",
+      "uninstallerIcon": "desktop/icon.ico"
+    },
+    "electronDist": "node_modules/electron/dist"
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "undici": "7.30.2"
+  }
+}

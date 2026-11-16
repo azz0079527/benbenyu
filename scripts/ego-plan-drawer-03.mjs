@@ -1,0 +1,13 @@
+const task=await taskSpace(7),page=task.page('p1');
+await page.fill('.plan-drawer .plan-card >> nth=0 input.card-title','侧栏编辑保存验证');
+await page.click('[data-action="close-plan-drawer"]');
+await page.click('[data-action="save"]');
+await page.click('.plan-drawer-tab');
+console.log(await page.evaluate(()=>({reopenedTitle:document.querySelector('.plan-drawer .card-title').value,open:!document.querySelector('#plan-drawer').hidden})));
+await page.click('[data-action="generate"]');
+await page.click('[data-action="close-plan-drawer"]');
+await page.waitForFunction(()=>document.querySelectorAll('.results-panel .result-card img').length>0);
+console.log(await page.evaluate(()=>({imagesInMain:document.querySelectorAll('.results-panel img').length,tasksInMain:document.querySelectorAll('.results-panel .plan-card').length})));
+await page.evaluate(()=>window.scrollTo(0,0));
+const win=await task.cdp('Browser.getWindowForTarget',{targetId:page.targetId});await task.cdp('Browser.setWindowBounds',{windowId:win.windowId,bounds:{windowState:'normal'}});
+console.log(await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/output/planning-preview/plan-drawer-results.png'}));

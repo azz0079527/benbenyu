@@ -1,0 +1,2 @@
+const task=await taskSpace(27), page=task.page('p1');
+console.log(await page.evaluate(()=>({images:[...document.images].reduce((a,i)=>{a.count++;a.decodedMB+=i.naturalWidth*i.naturalHeight*4/1048576;if(i.loading==='lazy')a.lazy++;return a},{count:0,decodedMB:0,lazy:0}),memory:performance.memory&&{usedMB:Math.round(performance.memory.usedJSHeapSize/1048576)},bodyWidth:document.body.scrollWidth})));

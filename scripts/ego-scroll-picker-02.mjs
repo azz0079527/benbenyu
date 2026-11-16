@@ -1,0 +1,14 @@
+const task=await taskSpace(3),page=task.page('p1');
+await page.evaluate(()=>document.querySelector('[data-action="open-type-picker"]').scrollIntoView({block:'center'}));
+await page.click('[data-action="open-type-picker"]');
+const before=await page.evaluate(()=>({page:scrollY,list:document.querySelector('.type-picker-scroll').scrollTop,panelLeft:document.querySelector('.type-picker-panel').getBoundingClientRect().left,sidebarRight:document.querySelector('.sidebar').getBoundingClientRect().right}));
+await page.mouse.move(Math.round((before.panelLeft+before.sidebarRight)/2),420);
+await page.mouse.wheel(0,-350);
+await page.waitForFunction(y=>scrollY!==y,before.page,{timeout:5000});
+const afterMain=await page.evaluate(()=>({page:scrollY,list:document.querySelector('.type-picker-scroll').scrollTop,panel:!!document.querySelector('#type-picker')}));
+await page.mouse.move(Math.round(before.panelLeft+200),470);
+await page.mouse.wheel(0,450);
+await page.waitForFunction(()=>document.querySelector('.type-picker-scroll').scrollTop>0,undefined,{timeout:5000});
+console.log({before,afterMain,afterPanel:await page.evaluate(()=>({page:scrollY,list:document.querySelector('.type-picker-scroll').scrollTop,mainOverflow:getComputedStyle(document.body).overflow,panelModal:document.querySelector('.type-picker-panel').getAttribute('aria-modal')}))});
+await page.keyboard.press('Escape');
+await task.finish({keep:[]});

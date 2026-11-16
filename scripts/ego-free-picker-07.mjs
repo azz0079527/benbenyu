@@ -1,0 +1,15 @@
+const task=await taskSpace(2),page=task.page('p1');
+await page.click('[data-action="complete-type-picker"]');
+await page.click('[data-action="free-count"][data-delta="1"] >> nth=0');
+const fs=await import('node:fs/promises');
+const {id}=JSON.parse(await fs.readFile('D:/电商/APP/chatGPT/shiguang-studio/output/planning-preview/free-picker-fixture.json','utf8'));
+await page.waitForFunction(async id=>{const s=await fetch('/api/state').then(r=>r.json());const p=s.projects.find(p=>p.id===id);return p?.freeTypes?.[0]?.count===2;},id,{timeout:10000});
+await page.reload();
+await page.waitForSelector('[data-action="open-type-picker"]');
+await page.evaluate(()=>document.querySelector('[data-action="open-type-picker"]').scrollIntoView({block:'center'}));
+console.log(await page.evaluate(()=>({rows:[...document.querySelectorAll('.free-type-row')].map(e=>e.textContent.trim()),summary:document.querySelector('.planning-hint')?.textContent})));
+await page.click('[data-action="open-type-picker"]');
+await page.click('[data-action="toggle-output-type"][data-id="poster"]');
+await page.keyboard.press('Escape');
+console.log(await page.evaluate(()=>({drawerClosed:!document.querySelector('#type-picker'),rowCount:document.querySelectorAll('.free-type-row').length})));
+console.log(await page.snapshot());

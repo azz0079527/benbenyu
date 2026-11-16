@@ -1,0 +1,10 @@
+const task=await taskSpace(32),page=task.page('p1');
+console.log(await page.evaluate(async()=>{const s=await(await fetch('/api/state')).json(),p=s.projects.find(p=>p.id==='bd11e564-bf8c-4af8-ab44-1875d994830b');return {skus:p.skus.map(x=>({id:x.id,name:x.name,specs:x.specs,refs:x.assetIds})),assets:p.assetIds.map(id=>({id,name:s.assets.find(a=>a.id===id)?.name,purpose:p.assetPurposes?.[id]})),jobs:s.jobs.filter(j=>j.projectId===p.id).slice(0,5).map(j=>({title:j.title,refs:j.assetIds,skuIds:j.task?.skuIds,promptStart:j.prompt.slice(0,160)})),dialogImages:[...document.querySelectorAll('#dialog img')].map(i=>({class:i.className,src:i.getAttribute('src')}))};}));
+await page.click('#dialog button[aria-label="查看主图｜早餐之后的果汁时刻"]');
+console.log({shot:await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/output/review-set-02.png'})});
+await page.click('#dialog button[aria-label="查看详情｜看见树皮状肌理的层次"]');
+console.log({shot:await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/output/review-set-03.png'})});
+await page.click('#dialog button[aria-label="查看详情｜朋友到之前先备好饮品"]');
+console.log({shot:await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/output/review-set-04.png'})});
+await page.click('#dialog button[aria-label="查看详情｜三款独立参数与选择"]');
+console.log({shot:await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/output/review-set-05.png'})});

@@ -1,0 +1,12 @@
+const task=await taskSpace(8),page=task.page('p1');
+console.log(await page.evaluate(()=>({options:document.querySelector('.ai-style-options').innerText,selected:document.querySelector('.ai-style-options .chosen')?.innerText})));
+const win=await task.cdp('Browser.getWindowForTarget',{targetId:page.targetId});await task.cdp('Browser.setWindowBounds',{windowId:win.windowId,bounds:{windowState:'normal'}});
+const initial=await page.evaluate(()=>document.querySelector('textarea[data-field="style"]').getBoundingClientRect().height);
+await page.evaluate(()=>document.querySelector('[data-id="style-0"]').scrollIntoView({block:'center'}));
+await page.click('[data-action="choose-direction"][data-id="style-0"]');
+console.log(await page.evaluate(initial=>{const t=document.querySelector('textarea[data-field="style"]');return {initial,height:t.getBoundingClientRect().height,scrollHeight:t.scrollHeight,resize:getComputedStyle(t).resize,containsReason:t.value.includes('测试方向说明'),containsComposition:t.value.includes('主体居中'),options:document.querySelector('.ai-style-options').innerText};},initial));
+await page.evaluate(()=>document.querySelector('textarea[data-field="style"]').style.height='160px');
+await page.click('[data-action="choose-direction"][data-id="style-1"]');
+console.log(await page.evaluate(()=>({retainedHeight:document.querySelector('textarea[data-field="style"]').getBoundingClientRect().height,selected:document.querySelector('.ai-style-options .chosen').innerText})));
+await page.click('[data-action="save"]');
+await task.finish({keep:[]});

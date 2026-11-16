@@ -1,0 +1,12 @@
+const task=await taskSpace('Shelfie compact visual directions 20261107'),page=task.page('p1');console.log({spaceId:task.spaceId});
+const fs=await import('node:fs/promises');const {id}=JSON.parse(await fs.readFile('D:/电商/APP/chatGPT/shiguang-studio/output/planning-preview/style-fixture.json','utf8'));
+await page.goto('http://127.0.0.1:4318/#sets/'+id);await page.waitForSelector('.ai-style-options');
+console.log((await page.snapshot({scope:'full_page'})).slice(-6500));
+const initial=await page.evaluate(()=>document.querySelector('textarea[data-field="style"]').getBoundingClientRect().height);
+await page.click('[data-action="choose-direction"][data-id="style-0"]');
+console.log(await page.evaluate((initial)=>{const t=document.querySelector('textarea[data-field="style"]');return {initial,height:t.getBoundingClientRect().height,scrollHeight:t.scrollHeight,resize:getComputedStyle(t).resize,fullText:t.value,compact:document.querySelector('.ai-style-options').innerText};},initial));
+await page.evaluate(()=>document.querySelector('textarea[data-field="style"]').style.height='160px');
+await page.click('[data-action="choose-direction"][data-id="style-1"]');
+console.log(await page.evaluate(()=>({retainedManualHeight:document.querySelector('textarea[data-field="style"]').getBoundingClientRect().height,selected:document.querySelector('.ai-style-options .chosen').innerText})));
+await page.click('[data-action="save"]');
+await task.finish({keep:[]});

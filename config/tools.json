@@ -1,0 +1,138 @@
+{
+  "brand": "Shelfie",
+  "markets": {
+    "中国大陆": [
+      "淘宝 / 天猫",
+      "京东",
+      "1688",
+      "抖音电商",
+      "小红书"
+    ],
+    "北美": [
+      "Amazon",
+      "Shopify",
+      "TikTok Shop"
+    ],
+    "欧洲": [
+      "Amazon",
+      "Shopify"
+    ]
+  },
+  "languages": [
+    "简体中文",
+    "English",
+    "日本語",
+    "无文案"
+  ],
+  "styles": [
+    "自然留白 · 鼠尾草绿",
+    "暖调生活 · 奶油杏",
+    "冷静科技 · 冰川蓝",
+    "轻奢质感 · 岩石灰"
+  ],
+  "ratios": [
+    "1:1",
+    "2:3",
+    "3:2",
+    "3:4",
+    "4:3"
+  ],
+  "sizes": {
+    "1:1": "1024x1024",
+    "2:3": "1024x1536",
+    "3:2": "1536x1024",
+    "1:1-2K": "2048x2048",
+    "1:1-4K": "4096x4096",
+    "2:3-2K": "2048x3072",
+    "2:3-4K": "4096x6144",
+    "3:2-2K": "3072x2048",
+    "3:2-4K": "6144x4096",
+    "3:4": "768x1024",
+    "3:4-2K": "1536x2048",
+    "3:4-4K": "3072x4096",
+    "4:3": "1024x768",
+    "4:3-2K": "2048x1536",
+    "4:3-4K": "4096x3072"
+  },
+  "qualities": [
+    "auto",
+    "low",
+    "medium",
+    "high"
+  ],
+  "tools": [
+    {
+      "id": "sets",
+      "name": "电商套图",
+      "icon": "grid",
+      "description": "从商品理解到整套视觉，保持同一风格",
+      "status": "ready"
+    },
+    {
+      "id": "single",
+      "name": "单图创作",
+      "icon": "image",
+      "description": "白底、场景、卖点三种商品图方案",
+      "status": "ready"
+    },
+    {
+      "id": "video",
+      "name": "视频工作台",
+      "icon": "video",
+      "description": "本地分镜策划与导出；视频生成待接入",
+      "status": "storyboard"
+    },
+    {
+      "id": "agent",
+      "name": "Agent / 画板",
+      "icon": "spark",
+      "description": "对话策划与无限画板，后续开放",
+      "status": "planned"
+    }
+  ],
+  "templates": [
+    {
+      "id": "natural",
+      "title": "自然生活提案",
+      "tag": "生活方式",
+      "style": "自然留白 · 鼠尾草绿",
+      "color": "#dce6dc",
+      "count": 6,
+      "description": "柔和日光、自然材质与舒展留白"
+    },
+    {
+      "id": "warm",
+      "title": "温暖日常好物",
+      "tag": "家居 / 美妆",
+      "style": "暖调生活 · 奶油杏",
+      "color": "#f2dfd0",
+      "count": 6,
+      "description": "温润肌理、杏色背景与生活细节"
+    },
+    {
+      "id": "tech",
+      "title": "理性科技美学",
+      "tag": "数码 / 家电",
+      "style": "冷静科技 · 冰川蓝",
+      "color": "#dce5ee",
+      "count": 5,
+      "description": "干净轮廓、冷色光影与结构展示"
+    },
+    {
+      "id": "premium",
+      "title": "质感品牌叙事",
+      "tag": "品牌 / 配饰",
+      "style": "轻奢质感 · 岩石灰",
+      "color": "#e2dfda",
+      "count": 8,
+      "description": "克制配色、石材肌理与精致细节"
+    }
+  ],
+  "imageModels": [
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+    "gpt-image-2"
+  ]
+}

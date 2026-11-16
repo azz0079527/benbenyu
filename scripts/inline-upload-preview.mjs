@@ -1,0 +1,11 @@
+import {readFile,writeFile} from 'node:fs/promises';
+const f=new URL('../public/app.js',import.meta.url);let s=await readFile(f,'utf8');
+const start=s.indexOf('<div class="upload-area" id="dropzone">');
+const end=s.indexOf('</div><div class="row spread">',start);
+if(start<0||end<0)throw Error('未找到上传区域');
+const inner=`<div class="upload-area \${refs.length?'has-images':''}" id="dropzone">\${refs.length?\`<div class="upload-preview-grid">\${refs.map(a=>\`<div class="upload-preview-item"><button class="upload-preview-open" data-action="preview" data-id="\${a.id}" aria-label="预览 \${esc(a.name)}"><img src="\${a.url}" alt="\${esc(a.name)}"></button><button class="upload-preview-remove" title="移除此图片" aria-label="移除 \${esc(a.name)}" data-action="remove-ref" data-id="\${a.id}">×</button><span class="upload-preview-caption">\${a.source==='sample'?'示例插画':esc(a.name)}</span></div>\`).join('')}\${refs.length<6?\`<label class="upload-add-tile"><span>＋</span><strong>继续添加</strong><small>也可拖入图片</small><input id="upload" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="继续上传商品图片"></label>\`:''}</div>\`:\`<div class="upload-symbol">↥</div><strong>上传商品图片</strong><p>拖入文件，或点击选择图片</p><small>JPG / PNG / WebP，单张 ≤ 10MB</small><input id="upload" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="上传商品图片">\`}`;
+s=s.slice(0,start)+inner+s.slice(end);
+const oldStart=s.indexOf('<div class="selected-assets">',start),oldEnd=s.indexOf('</div></div><div class="two-cols product-identity">',oldStart);
+if(oldStart<0||oldEnd<0)throw Error('未找到原缩略图列表');
+s=s.slice(0,oldStart)+s.slice(oldEnd+6);
+await writeFile(f,s);

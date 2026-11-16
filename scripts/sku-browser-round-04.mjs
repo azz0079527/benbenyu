@@ -1,0 +1,11 @@
+const task=await taskSpace(16);const page=task.page('p1');
+console.log(await page.evaluate(()=>({save:document.querySelector('#save-state')?.textContent,toast:document.querySelector('#toast')?.textContent,name:document.querySelector('input[data-sku-field="name"][data-sku="clear"]')?.value})));
+const fs=await import('node:fs/promises');const target=JSON.parse(await fs.readFile('D:/电商/APP/chatGPT/shiguang-studio/output/sku-qa-project.json','utf8'));
+const result=await page.fetch('/api/state');const state=typeof result.body==='string'?JSON.parse(result.body):result.body;
+console.log({savedSku:state.projects.find(p=>p.id===target.projectId)?.skus?.[0]});
+await page.reload();await page.waitForSelector('input[data-sku-field="name"][data-sku="clear"]');
+const value=await page.evaluate(()=>document.querySelector('input[data-sku-field="name"][data-sku="clear"]').value);
+if(!value.includes('测试保存'))throw Error('SKU编辑未回填');
+await page.click('input[data-multi-sku]');await page.click('input[data-multi-sku]');
+console.log(await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/output/sku-editor-desktop.png'}));
+console.log('已验证页面勾选、覆盖提醒、SKU保存及重新载入');await task.finish({keep:[]});

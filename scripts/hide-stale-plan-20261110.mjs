@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+const file='D:/电商/APP/chatGPT/shiguang-studio/public/app.js';
+let s=fs.readFileSync(file,'utf8');
+const a=s.indexOf('function planDrawer(){'),b=s.indexOf('\n',a);
+let part=s.slice(a,b);
+part=part.replace("const video=p.kind==='video';return", "const video=p.kind==='video',pending=planningPending||p.planningStatus==='running'||planningProjects.has(p.id),showPlan=!pending&&p.cards.length>0;return");
+part=part.replaceAll('${p.cards.length}',"${pending?'…':p.cards.length}");
+part=part.replaceAll('planningPending?', 'pending?');
+part=part.replaceAll('${p.cards.length?', '${showPlan?');
+s=s.slice(0,a)+part+s.slice(b);
+fs.writeFileSync(file,s);

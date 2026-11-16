@@ -1,0 +1,30 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+const state=await (await fetch('http://127.0.0.1:4318/api/state')).json();
+assert.equal(state.config.outputTypes.filter(t=>t.outputKind==='main'&&!t.group).length,12);
+const source=fs.readFileSync('D:/电商/APP/chatGPT/shiguang-studio/public/app.js','utf8');
+const lines=source.split('\n');
+const functions=['typeCatalogGroups','typePicker','renderTypePicker'].map(name=>lines.find(l=>l.startsWith('function '+name+'('))).join('\n');
+const branches=['toggle-type-group','toggle-output-type'].map(action=>lines.find(l=>l.includes("else if(a==='"+action+"')"))).join('\n').replace('else if','if');
+const script=`const state=${JSON.stringify({config:state.config})};let pickerItems=[],pickerExpandedGroups=new Set();const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');${functions};document.body.innerHTML='<div id="type-picker"></div>';renderTypePicker();document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action;${branches}});`;
+const task=await takeOverTaskSpace(2);
+const page=await task.newPage();
+try{
+ await page.goto('http://127.0.0.1:4318/');
+ await page.evaluate(script);
+ const count=()=>page.evaluate(()=>document.querySelectorAll('[data-type-group="main"] .type-catalog-option').length);
+ assert.equal(await count(),6);
+ console.log((await page.snapshot()).slice(-2200));
+ await page.click('[data-action="toggle-type-group"][data-group="main"]');
+ assert.equal(await count(),12);
+ await page.click('[data-action="toggle-output-type"][data-id="accessory-main"]');
+ await page.click('[data-action="toggle-type-group"][data-group="main"]');
+ assert.equal(await count(),6);
+ assert.match(await page.evaluate(()=>document.querySelector('#picker-selection-count').textContent),/已选 1 种类型/);
+ await page.click('[data-action="toggle-type-group"][data-group="main"]');
+ assert.equal(await page.evaluate(()=>document.querySelector('[data-id="accessory-main"]').getAttribute('aria-pressed')),'true');
+ await page.click('[data-action="toggle-type-group"][data-group="conversion"]');
+ assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-type-group="conversion"] .type-catalog-option').length),25);
+ console.log('Verified: 12 main types, independent expand/collapse, hidden selection preserved.');
+ console.log(await page.screenshot({path:'D:/电商/APP/chatGPT/shiguang-studio/scripts/ego-user-testing-20261109/catalog-collapse.png'}));
+}finally{await page.close();await task.handOff();}
