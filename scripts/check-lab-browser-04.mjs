@@ -1,0 +1,3 @@
+const task=await taskSpace(50);const page=task.page('p1');
+console.log(await page.evaluate(async()=>{const s=await (await fetch('/api/state')).json();const p=s.projects.find(p=>p.kind==='setsLab');const r=await fetch('/api/sets-lab/projects/'+p.id+'/compile',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cardId:'__read_only_missing__'})});return {activeJobs:s.jobs.filter(j=>['running','queued'].includes(j.status)).length,compileProbe:{status:r.status,body:await r.json()},updatedUi:(await (await fetch('/sets-lab.js')).text()).includes('data-refresh-copy')};}));
+console.log(await page.snapshot());

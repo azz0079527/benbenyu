@@ -1,6 +1,11 @@
-import {createSetsLab,labGate} from './lib/sets-lab.mjs';
+import {testModelGeneration} from './lib/model-generation-test.mjs';
+import {whitebgFields,whitebgBatch} from './lib/whitebg.mjs';
+import {retouchFields,retouchBatch} from './lib/retouch.mjs';
+import {editingFields,editingBatch} from './lib/aiediting.mjs';
+import {createSetsLab,labGate,labExecution} from './lib/sets-lab.mjs';
+import {assessLabDimensions} from './lib/sets-lab-dimensions.mjs';
 import {analysisInputKey} from './lib/analysis-input.mjs';
-import {anyeditFields,anyeditBatch} from './lib/anyedit.mjs';
+import {anyeditFields,anyeditBatch,anyeditModelCapabilities} from './lib/anyedit.mjs';
 import {smartFields,smartBatch,smartPlanPrompt,normalizeSmartPlan} from './lib/smart.mjs';
 import {skuFields,requireSkuCoverage,skuRecommendationPrompt,applySkuRecommendation,skuRewritePrompt,applySkuRewrite} from './lib/sku.mjs';
 import {replicaFields,replicaBatch} from './lib/replica.mjs';
@@ -49,6 +54,7 @@ const operations=createOperations(management.store,management);
 const auth=createAuth(store,{adminEntry:ADMIN_ENTRY,cookieName:'shelfie_session_'+createHash('sha256').update(DATA.toLowerCase()).digest('hex').slice(0,12),legacyCookieName:'shelfie_session',onImageConcurrencyChange:()=>void work()});
 const textPlan=management.billText(rawTextPlan),smartTextPlan=management.billText(rawSmartTextPlan),polishReplicaPrompt=management.billText(rawPolishReplicaPrompt),draftReplicaPrompt=management.billText(rawDraftReplicaPrompt);
 const config=JSON.parse(await readFile(path.join(ROOT,'config/tools.json'),'utf8'));
+config.anyeditModelCapabilities=anyeditModelCapabilities;
 config.aplusModules=aplusModules;config.directions=directions;config.outputTypes=outputTypes;config.categoryTemplates=categoryTemplates;
 const now=()=>new Date().toISOString();
 const id=()=>randomUUID();
@@ -91,10 +97,10 @@ function validateDraft(b,previous={}){
   const material=Object.hasOwn(b,'material')?normalizeMaterial(b.material):previous.material||'';
   const temperatureRange=String(Object.hasOwn(b,'temperatureRange')?b.temperatureRange??'':previous.temperatureRange||'').replace(/[\r\n\t]/g,' ').trim().slice(0,120);
   b={...b,brief:syncTemperatureBrief(syncMaterialBrief(text(b.brief),material,previous.material),temperatureRange,previous.temperatureRange)};
-  previous={...previous,material,temperatureRange,...galleryFields(b,previous,config),...clothingFields(b,previous,k=>find('assets',k)),...replicaFields(b,previous,k=>store.get('assets',k)),...smartFields(b,previous,k=>store.get('assets',k)),...anyeditFields(b,previous,k=>store.get('assets',k))};
+  previous={...previous,material,temperatureRange,...galleryFields(b,previous,config),...clothingFields(b,previous,k=>find('assets',k)),...replicaFields(b,previous,k=>store.get('assets',k)),...smartFields(b,previous,k=>store.get('assets',k)),...anyeditFields(b,previous,k=>store.get('assets',k)),...retouchFields(b,previous,k=>store.get('assets',k)),...whitebgFields(b,previous,k=>store.get('assets',k)),...editingFields(b,previous,k=>store.get('assets',k))};
   const market=config.markets[b.market]?b.market:'中国大陆';
   const platforms=config.markets[market];
-  const assets=Array.isArray(b.assetIds)?[...new Set(b.assetIds)].slice(0,(b.kind||previous.kind)==='smart'?10:6):[];
+  const assets=(b.kind||previous.kind)==='whitebg'?[...(previous.whitebg?.sourceIds||[])]: (b.kind||previous.kind)==='retouch'?[...(previous.retouch?.sourceIds||[])]:Array.isArray(b.assetIds)?[...new Set(b.assetIds)].slice(0,(b.kind||previous.kind)==='smart'?10:6):[];
   for(const k of assets){const a=find('assets',k);if(a.deleted)fail(400,'所选素材已归档。');}
   if(previous.materialRecommendationAssetIds&&JSON.stringify(assets)!==JSON.stringify(previous.materialRecommendationAssetIds))previous={...previous,materialRecommendations:[],materialRecommendationAssetIds:[]};
   const taskContext={...previous,...b,...skuFields(b,previous),assetPurposes:previous.assetPurposes,ratio:config.ratios.includes(b.ratio)?b.ratio:'1:1',quality:config.qualities.includes(b.quality)?b.quality:'auto'};
@@ -104,7 +110,7 @@ function validateDraft(b,previous={}){
   const requestedSelection=Object.hasOwn(b,'selectedStyleDirectionId')?b.selectedStyleDirectionId:previous.selectedStyleDirectionId;
   const selectedStyleDirectionId=requestedSelection==='custom'||previous.styleDirections?.some(d=>d.id===requestedSelection)?requestedSelection:null;
   previous={...previous,selectedStyleDirectionId,textMode:['auto','live','demo'].includes(b.textMode)?b.textMode:previous.textMode||'auto',analysisEdited:previous.analysisSource==='ai'&&(previous.analysisEdited||text(b.brief)!==previous.brief)};
-  return {...previous,workspaceReset:previous.workspaceReset===true||b.workspaceReset===true,id:previous.id||id(),name:text(b.name,120)||'未命名商品企划',kind:['anyedit','smart','sets','clothing','aplus','replica','single','video'].includes(b.kind)?b.kind:'sets',assetIds:assets,product:text(b.product,120),brief:text(b.brief),style:text(b.style,1500),market,platform:platforms.includes(b.platform)?b.platform:platforms[0],language:config.languages.includes(b.language)?b.language:config.languages[0],ratio:config.ratios.includes(b.ratio)?b.ratio:'1:1',quality:config.qualities.includes(b.quality)?b.quality:'auto',count:Math.min(16,Math.max(1,Number(b.count)||6)),singleType:['白底主图','生活场景','核心卖点'].includes(b.singleType)?b.singleType:'白底主图',mode:b.kind==='replica'||b.mode==='live'?'live':'demo',cards,planSource:previous.planSource||'manual',createdAt:previous.createdAt||now(),updatedAt:now()};
+  return {...previous,workspaceReset:previous.workspaceReset===true||b.workspaceReset===true,id:previous.id||id(),name:text(b.name,120)||'未命名商品企划',kind:['aiediting','whitebg','retouch','anyedit','smart','sets','clothing','aplus','replica','single','video'].includes(b.kind)?b.kind:'sets',assetIds:assets,product:text(b.product,120),brief:text(b.brief),style:text(b.style,1500),market,platform:platforms.includes(b.platform)?b.platform:platforms[0],language:config.languages.includes(b.language)?b.language:config.languages[0],ratio:config.ratios.includes(b.ratio)?b.ratio:'1:1',quality:config.qualities.includes(b.quality)?b.quality:'auto',count:Math.min(16,Math.max(1,Number(b.count)||6)),singleType:['白底主图','生活场景','核心卖点'].includes(b.singleType)?b.singleType:'白底主图',mode:b.kind==='replica'||b.mode==='live'?'live':'demo',cards,planSource:previous.planSource||'manual',createdAt:previous.createdAt||now(),updatedAt:now()};
 }
 const roles=['白底主图','品牌主视觉','核心卖点','材质与细节','生活场景','规格与信任','使用方式','品牌收官'];
 const purposes=['清晰展示商品整体，主体居中，纯净白色背景，保留真实轮廓和颜色。','建立品牌视觉记忆，柔和侧光，主体与背景层次分明。','突出用户填写的一个核心卖点，不增加未经证实的功效。','展示参考图中可见的工艺细节，不编造内部结构。','营造自然使用场景，保持商品尺寸比例，不添加虚构配件。','只展示已提供的规格；未知尺寸、材质和认证标记待确认。','明确使用关系和操作步骤，避免改变商品结构。','呼应全套视觉，保留文字空间，克制表达商品价值。'];
@@ -136,6 +142,12 @@ async function runImageJob(j){
         const bytes=await management.costs.run({userId:j.userId,taskId:j.id,reference:j.billingReservationId,...management.imageDetails(j,store.get('projects',j.projectId))},()=>j.smart&&!refs.length?generateTalent(cfg(),j,markTiming):generateImage(cfg(),j,refs,markTiming)),type=sniff(bytes);if(!type)throw new Error('模型返回内容不是支持的 PNG、JPG 或 WebP 图片。');
         markTiming('saveStartedAt');
         result=await addAsset(bytes,j.title,...type,'ai',j.userId);
+        const source=store.get('batches',j.batchId)?.snapshot||store.get('projects',j.projectId);
+        if(source?.kind==='setsLab'){
+          const dimensionCheck=assessLabDimensions(bytes,j);
+          result=store.put('assets',{...result,dimensionCheck});
+          store.put('jobs',{...find('jobs',j.id),dimensionCheck});
+        }
         markTiming('savedAt');
       }
       markTiming('finishedAt');
@@ -203,7 +215,7 @@ async function runTalentJob(j){
 }
 
 function enqueue(project,b){
-  if(['replica','smart','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用生成入口。');
+  if(['aiediting','replica','smart','whitebg','retouch','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用生成入口。');
   if(project.kind==='clothing')validateClothingGeneration(project);
   if(project.kind==='video')fail(400,'当前视频工作台仅支持分镜策划与导出。');
   if(project.mode==='live')requireLive(cfg());
@@ -297,6 +309,42 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       const b=await body(req);if(typeof b.prompt!=='string'||!b.prompt.trim()||b.prompt.length>2000)fail(400,'请填写 1–2000 字的补充说明。');
       return json(res,200,{prompt:await polishReplicaPrompt(cfg(),b.prompt)});
     }
+    const whitebgMatch=p.match(/^\/api\/projects\/([^/]+)\/whitebg-generate$/);
+    if(req.method==='POST'&&whitebgMatch){
+      const project=find('projects',whitebgMatch[1]),b=await body(req);
+      if(project.kind!=='whitebg')fail(400,'请从一键白底图进入。');
+      const checked={...project,...whitebgFields(project,{},k=>store.get('assets',k))};
+      if(typeof b.requestId!=='string'||! /^[a-zA-Z0-9-]{12,80}$/.test(b.requestId))fail(400,'缺少有效提交标识。');
+      const existing=store.list('batches').find(v=>v.kind==='whitebg'&&v.projectId===project.id&&v.requestId===b.requestId);
+      if(existing)return json(res,200,{batchId:existing.id,jobs:store.list('jobs').filter(j=>j.batchId===existing.id)});
+      if(b.updatedAt!==project.updatedAt)fail(409,'参数已更新，请刷新后重试。');
+      if(store.list('jobs').some(j=>j.projectId===project.id&&['queued','running'].includes(j.status)))fail(409,'当前仍有生成任务，请稍候。');
+      if(project.mode==='live')requireLive(cfg());
+      const queued=whitebgBatch(checked,cfg(),b.requestId);
+      store.transaction(()=>{store.put('batches',queued.batch);queued.jobs.forEach(j=>store.put('jobs',j));store.put('projects',{...project,workspaceClosed:false});});
+      json(res,202,{batchId:queued.batch.id,jobs:queued.jobs});void work();return;
+    }
+    const retouchMatch=p.match(/^\/api\/projects\/([^/]+)\/retouch-(generate|polish)$/);
+    if(req.method==='POST'&&retouchMatch){
+      const project=find('projects',retouchMatch[1]),b=await body(req);
+      if(project.kind!=='retouch')fail(400,'请从产品精修进入。');
+      const checked={...project,...retouchFields(project,{},k=>store.get('assets',k))};
+      if(retouchMatch[2]==='polish'){
+        if(!checked.retouch.prompt.trim())fail(400,'请先填写修改要求。');
+        const result=await smartTextPlan(cfg(),'将产品精修补充说明润色为清晰的中文指令，保持原意，仅优化质感与光影，严格保留商品结构、颜色、文字与标识。仅返回 JSON：{"prompt":"2000字以内的修改指令"}。原文：'+checked.retouch.prompt,checked.retouch.sourceIds.slice(0,1).map(k=>find('assets',k)));
+        if(typeof result.prompt!=='string'||!result.prompt.trim()||result.prompt.length>2000)fail(400,'润色结果无效。');
+        return json(res,200,{prompt:result.prompt});
+      }
+      if(typeof b.requestId!=='string'||! /^[a-zA-Z0-9-]{12,80}$/.test(b.requestId))fail(400,'缺少有效提交标识。');
+      const existing=store.list('batches').find(v=>v.kind==='retouch'&&v.projectId===project.id&&v.requestId===b.requestId);
+      if(existing)return json(res,200,{batchId:existing.id,jobs:store.list('jobs').filter(j=>j.batchId===existing.id)});
+      if(b.updatedAt!==project.updatedAt)fail(409,'参数已更新，请刷新后重试。');
+      if(store.list('jobs').some(j=>j.projectId===project.id&&['queued','running'].includes(j.status)))fail(409,'当前仍有生成任务，请稍候。');
+      if(project.mode==='live')requireLive(cfg());
+      const queued=retouchBatch(checked,cfg(),b.requestId);
+      store.transaction(()=>{store.put('batches',queued.batch);queued.jobs.forEach(j=>store.put('jobs',j));store.put('projects',{...project,workspaceClosed:false});});
+      json(res,202,{batchId:queued.batch.id,jobs:queued.jobs});void work();return;
+    }
     const anyeditMatch=p.match(/^\/api\/projects\/([^/]+)\/anyedit-(generate|polish)$/);
     if(req.method==='POST'&&anyeditMatch){
       const project=find('projects',anyeditMatch[1]),b=await body(req);
@@ -315,6 +363,27 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       if(store.list('jobs').some(j=>j.projectId===project.id&&['queued','running'].includes(j.status)))fail(409,'当前仍有生成任务，请稍候。');
       if(project.mode==='live')requireLive(cfg());
       const queued=anyeditBatch(checked,cfg(),b.requestId);
+      store.transaction(()=>{store.put('batches',queued.batch);queued.jobs.forEach(j=>store.put('jobs',j));store.put('projects',{...project,workspaceClosed:false});});
+      json(res,202,{batchId:queued.batch.id,jobs:queued.jobs});void work();return;
+    }
+    const editingMatch=p.match(/^\/api\/projects\/([^/]+)\/aiediting-(generate|polish)$/);
+    if(req.method==='POST'&&editingMatch){
+      const project=find('projects',editingMatch[1]),b=await body(req);
+      if(project.kind!=='aiediting')fail(400,'请从AI图片编辑进入。');
+      const checked={...project,...editingFields(project,{},k=>store.get('assets',k))};
+      if(editingMatch[2]==='polish'){
+        if(!checked.aiediting.prompt.trim())fail(400,'请先填写修改要求。');
+        const result=await smartTextPlan(cfg(),'将图像修改要求润色为清晰的中文编辑指令，保留原意与未修改部分，不扩充修改范围。仅返回 JSON：{"prompt":"2000字以内的修改指令"}。原文：'+checked.aiediting.prompt,[checked.aiediting.sourceId,checked.aiediting.referenceId].filter(Boolean).map(k=>find('assets',k)));
+        if(typeof result.prompt!=='string'||!result.prompt.trim()||result.prompt.length>2000)fail(400,'润色结果无效。');
+        return json(res,200,{prompt:result.prompt});
+      }
+      if(typeof b.requestId!=='string'||! /^[a-zA-Z0-9-]{12,80}$/.test(b.requestId))fail(400,'缺少有效提交标识。');
+      const existing=store.list('batches').find(v=>v.kind==='aiediting'&&v.projectId===project.id&&v.requestId===b.requestId);
+      if(existing)return json(res,200,{batchId:existing.id,jobs:store.list('jobs').filter(j=>j.batchId===existing.id)});
+      if(b.updatedAt!==project.updatedAt)fail(409,'参数已更新，请刷新后重试。');
+      if(store.list('jobs').some(j=>j.projectId===project.id&&['queued','running'].includes(j.status)))fail(409,'当前仍有生成任务，请稍候。');
+      if(project.mode==='live')requireLive(cfg());
+      const queued=editingBatch(checked,cfg(),b.requestId);
       store.transaction(()=>{store.put('batches',queued.batch);queued.jobs.forEach(j=>store.put('jobs',j));store.put('projects',{...project,workspaceClosed:false});});
       json(res,202,{batchId:queued.batch.id,jobs:queued.jobs});void work();return;
     }
@@ -433,7 +502,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       }
       if(req.method==='PUT'&&!action){const b=await body(req);if(project.planningStatus==='running')fail(409,'该企划正在策划，完成后再修改资料。');if(b.updatedAt&&b.updatedAt!==project.updatedAt)fail(409,'方案已在其他页面更新，请刷新后重试。');return json(res,200,store.put('projects',validateDraft(b,project)));}
       if(req.method==='GET'&&!action)return json(res,200,project);
-      if(req.method==='POST'&&action==='plan'&&['smart','replica','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用策划入口。');
+      if(req.method==='POST'&&action==='plan'&&['aiediting','smart','replica','whitebg','retouch','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用策划入口。');
       if(req.method==='POST'&&action==='plan'){
         if(project.planningStatus==='running')fail(409,'该企划正在策划，请等待完成。');
         planningProjectId=project.id;
@@ -498,7 +567,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     const retryMatch=p.match(/^\/api\/jobs\/([^/]+)\/retry$/);
     if(req.method==='POST'&&retryMatch){
       const job=find('jobs',retryMatch[1]);
- const retryProject=find('projects',job.projectId);if(retryProject.kind==='setsLab'){if(job.textEdit)fail(400,'请重新提交文字编辑。');labGate(retryProject,[job.task],store.list('jobs'));if(JSON.stringify(retryProject.cards.find(c=>c.id===job.cardId)?.lockedCopy)!==JSON.stringify(job.task.lockedCopy))fail(409,'文案已变更，请按当前方案重新生成。');}
+ const retryProject=find('projects',job.projectId);if(retryProject.kind==='setsLab'){if(job.textEdit)fail(400,'请重新提交文字编辑。');const currentCard=retryProject.cards.find(c=>c.id===job.cardId);if(!currentCard)fail(409,'方案已变更，请重新生成。');labGate(retryProject,[currentCard],store.list('jobs'));if(labExecution(retryProject,currentCard)!==job.prompt)fail(409,'文案已变更，请按当前方案重新生成。');}
       if(job.status!=='failed')fail(409,'仅失败任务可以重试，请等待当前任务完成。');
       if(job.mode==='live')requireLive(cfg());
       const queued=store.transaction(()=>{management.requireImageBalance([job]);return store.put('jobs',{...job,status:'queued',timing:null,startedAt:null,completedAt:null,error:null,attempts:(job.attempts||1)+1,updatedAt:now()});});
@@ -519,6 +588,11 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       const source=find('jobs',editMatch[1]);
       if(!source.resultId)fail(400,'图片尚未生成完成。');
       const project=find('projects',source.projectId),asset=find('assets',source.resultId),b=await body(req);
+      if(project.kind==='setsLab'){
+       const current=project.cards.find(c=>c.id===source.cardId);if(!current)fail(409,'方案已变更，请重新生成。');
+       labGate(project,[current],store.list('jobs'));if(labExecution(project,current)!==source.prompt)fail(409,'旧图片不属于当前确认方案，请重新生成。');
+       fail(409,'策略实验版请先在卡片刷新并锁定新文案，再重新生成，避免改字绕过文案原文锁定。');
+      }
       const original=b.mode==='image'?productReferenceJob(source,k=>store.get('jobs',k)):null;
       const originalProject=original?(store.get('batches',original.batchId)?.snapshot||project):project;
       const productReferences=original?original.assetIds.filter(k=>{const a=find('assets',k);return !a.deleted&&a.mime!=='image/svg+xml';}):[];
@@ -536,7 +610,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     if(bm){const batch=find('batches',bm[1]);const action=bm[2];
       if(req.method==='POST'&&action==='retry'){
         const jobs=store.list('jobs').filter(j=>j.batchId===batch.id);if(jobs.some(j=>['queued','running'].includes(j.status)))fail(409,'此批次仍在执行，请稍后重试失败项。');
-        const failed=jobs.filter(j=>j.status==='failed');if(batch.snapshot.kind==='setsLab')fail(400,'实验版请逐张重试，以重新检查主图确认状态。');if(!failed.length)fail(400,'此批次没有失败项。');if(failed.some(j=>j.mode==='live'))requireLive(cfg());
+        const failed=jobs.filter(j=>j.status==='failed');if(batch.snapshot.kind==='setsLab'){const current=find('projects',batch.projectId),cards=failed.map(j=>current.cards.find(c=>c.id===j.cardId));if(cards.some(c=>!c))fail(409,'方案已变更，请重新生成。');labGate(current,cards,store.list('jobs'));if(failed.some((j,i)=>labExecution(current,cards[i])!==j.prompt))fail(409,'方案已变更，请按当前方案重新生成。');}if(!failed.length)fail(400,'此批次没有失败项。');if(failed.some(j=>j.mode==='live'))requireLive(cfg());
         store.transaction(()=>{management.requireImageBalance(failed);for(const j of failed)store.put('jobs',{...j,status:'queued',timing:null,startedAt:null,completedAt:null,error:null,attempts:(j.attempts||1)+1,updatedAt:now()});});json(res,202,{retried:failed.length});void work();return;
       }
       if(req.method==='POST'&&action==='restore'){
@@ -550,6 +624,16 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       }
     }
     if(req.method==='GET'&&p==='/api/settings')return json(res,200,publicSettings(cfg()));
+    if(req.method==='POST'&&p==='/api/settings/models/test'){
+      const input=await body(req),prev=store.get('settings','provider')||{};
+      const entries=modelEntries(prev,settings(prev),config.imageModels||[]);
+      const model=entries.find(m=>m.id===input.id);if(!model)fail(404,'模型不存在，请刷新后重试。');
+      const shared=settings({...prev,models:undefined});
+      const testId='admin-model-test:'+id();
+      const result=await management.costs.run({userId:req.actor.id,feature:model.type==='image'?'image_single':'text_help',model:model.model,resolution:model.type==='image'?'1K':'text',reference:testId},()=>testModelGeneration(model,shared));
+      management.audit(req.actor.id,'实际测试模型调用',{status:result.status==='success'?'success':'failed',resourceName:model.model,resourceId:testId});
+      return json(res,200,result);
+    }
     if(p==='/api/settings/models'){
       const prev=store.get('settings','provider')||{},entries=modelEntries(prev,settings(prev),config.imageModels||[]);
       if(req.method==='GET')return json(res,200,{models:safeModels(entries),textModel:cfg().textModel,imageModel:cfg().imageModel,managed:Array.isArray(prev.models),sharedSettings:publicSettings(settings({...prev,models:undefined}))});
@@ -573,7 +657,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       if(url.searchParams.has('download'))res.setHeader('Content-Disposition',`attachment; filename="${a.filename}"`);
       res.end(bytes);return;
     }
-    if(req.method==='GET'&&['/','/index.html',ADMIN_ENTRY,ADMIN_ENTRY+'/','/admin.js','/provider-admin.js','/admin.css','/costs.js','/memberships-admin.js','/shop.js','/plan-cost.js','/plan-cost.css','/management.js','/management.css','/auth.js','/auth.css','/auth-product.svg','/app.js','/boot.js','/smart.js','/smart.css','/anyedit.js','/anyedit.css','/talent.js','/talent.css','/clothing.js','/clothing.css','/replica.js','/replica.css','/style.css','/brand-icon.svg'].includes(p)){
+    if(req.method==='GET'&&['/','/index.html',ADMIN_ENTRY,ADMIN_ENTRY+'/','/admin.js','/provider-admin.js','/admin.css','/costs.js','/memberships-admin.js','/shop.js','/plan-cost.js','/plan-cost.css','/management.js','/management.css','/auth.js','/auth.css','/auth-product.svg','/app.js','/sets-lab.js','/sets-lab.css','/boot.js','/smart.js','/smart.css','/retouch.js','/retouch.css','/whitebg.js','/whitebg.css','/anyedit.js','/anyedit.css','/aiediting.js','/aiediting.css','/talent.js','/talent.css','/clothing.js','/clothing.css','/replica.js','/replica.css','/style.css','/brand-icon.svg'].includes(p)){
       const file=[ADMIN_ENTRY,ADMIN_ENTRY+'/'].includes(p)?'/admin.html':p==='/'?'/index.html':p;res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',MIME[path.extname(file)]);res.end(await readFile(path.join(ROOT,'public',file)));return;
     }
     fail(404,'页面或接口不存在。');

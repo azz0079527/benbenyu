@@ -11,7 +11,7 @@ export function connectManagement(account){
   if(!e.target.closest('[data-service-action="checkin"]'))return;
   e.preventDefault();e.stopImmediatePropagation();globalThis.ShelfieMembership?.openCenter();
  },true); if(account.role==='admin'){
-  const add=()=>{const nav=document.querySelector('.sidebar nav');if(nav&&!nav.querySelector('[data-open-management]')){const b=document.createElement('button');b.className='nav-item management-nav';b.dataset.openManagement='';b.title='用户管理';b.setAttribute('aria-label','用户管理');b.innerHTML='<span class="nav-icon" aria-hidden="true"><svg class="studio-icon" viewBox="0 0 24 24" fill="none"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/><path class="icon-accent" d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><span>用户管理</span>';b.onclick=openManagement;nav.append(b);}};
+  const add=()=>{const nav=document.querySelector('.sidebar .navigation-bottom nav');if(nav&&!nav.querySelector('[data-open-management]')){const b=document.createElement('button');b.className='nav-item management-nav';b.dataset.openManagement='';b.title='用户管理';b.setAttribute('aria-label','用户管理');b.innerHTML='<span class="nav-icon" aria-hidden="true">'+globalThis.ShelfieNavigation.icon('users')+'</span><span class="nav-text">用户管理</span>';b.onclick=openManagement;nav.append(b);}};
   new MutationObserver(add).observe(document.querySelector('#app'),{childList:true,subtree:true});add();
  }
  let lastPage='';const track=()=>{const page=location.hash.slice(1).split('/')[0]||'home';if(page===lastPage)return;lastPage=page;void api('/api/account/activity',{page}).catch(()=>{});};window.addEventListener('hashchange',track);track();void updateWallet();

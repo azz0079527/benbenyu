@@ -12,6 +12,8 @@ async function loadPageScripts(context){
  // Load static and awaited optional imports with module-local scope.
  for(const match of boot.matchAll(/\bimport(?:\s*\(\s*["'](\/[^"']+)["']\s*\)|\s+["'](\/[^"']+)["'])/g)){
   const file=match[1]||match[2];
+  // This fixture renders the original A+ workspace, not the lab-only branch.
+  if(file==='/sets-lab.js')continue;
   if(file==='/app.js')break;
   const script=(await readFile(new URL('../public'+file,import.meta.url),'utf8')).replace(/^export (?=function )/gm,'');
   vm.runInContext(`(()=>{\n${script}\n})();`,context,{filename:file});

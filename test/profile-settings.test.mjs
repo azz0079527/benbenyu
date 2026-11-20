@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {createAuth} from '../lib/auth.mjs';
+const records=new Map();const store={get:(k,id)=>structuredClone(records.get(k+':'+id)),list:k=>[...records.entries()].filter(([key])=>key.startsWith(k+':')).map(([,v])=>structuredClone(v)),put:(k,v)=>(records.set(k+':'+v.id,structuredClone(v)),v),remove:(k,id)=>records.delete(k+':'+id),transaction:fn=>fn()};
+const auth=createAuth(store);let cookie='';
+async function call(path,payload,method='POST',useCookie=cookie){const req={method,headers:{cookie:useCookie},socket:{remoteAddress:'test'}},headers={};let result;const res={setHeader:(k,v)=>headers[k]=v};try{await auth.handle(req,res,path,async()=>payload,(r,status,value)=>result={status,...value});}catch(e){return {status:e.status,error:e.message};}if(headers['Set-Cookie'])cookie=headers['Set-Cookie'].split(';')[0];return result;}
+const admin=await call('/api/auth/setup',{username:'testadmin',password:'initial-test-123',name:'测试'});assert.equal(admin.status,201);
+const registered=await call('/api/auth/register',{username:'member001',password:'initial-test-123',confirm:'initial-test-123'},'POST','');assert.equal(registered.status,201);
+const u=registered.user;
+const body={name:'普通成员',bio:'个人简介测试',avatarUrl:'',avatarFrame:6,role:'admin',id:admin.user.id};
+const saved=await call('/api/auth/profile',body);assert.equal(saved.status,200);assert.equal(saved.user.role,'user');assert.equal(saved.user.id,u.id);assert.equal(saved.user.bio,body.bio);assert.equal(store.get('users',admin.user.id).name,'测试');
+assert.equal((await call('/api/auth/profile',{...body,name:'a'.repeat(31)})).status,400);
+assert.equal((await call('/api/auth/profile',{...body,avatarUrl:'data:image/svg+xml;base64,xxx'})).status,400);
+assert.equal((await call('/api/auth/profile',body,'POST','')).status,401);
+const other=await call('/api/auth/login',{username:'member001',password:'initial-test-123'});assert.equal(other.status,200);const keepCookie=cookie;
+assert.equal((await call('/api/auth/password',{currentPassword:'wrong',password:'new-test-pass-456',confirm:'new-test-pass-456'})).status,400);
+assert.equal((await call('/api/auth/password',{currentPassword:'initial-test-123',password:'new-test-pass-456',confirm:'new-test-pass-456'})).status,200);
+assert.equal(store.list('authSessions').filter(s=>s.userId===u.id).length,1);
+assert.equal((await call('/api/auth/session',undefined,'GET',keepCookie)).user.id,u.id);
+assert.equal((await call('/api/auth/login',{username:'member001',password:'initial-test-123'})).status,401);
+assert.equal((await call('/api/auth/login',{username:'member001',password:'new-test-pass-456'})).status,200);
+console.log('PASS: member profile persistence, authorization, validation, password verification and session revocation');

@@ -48,7 +48,7 @@ test('links are validated and extra analysis is priced only without a valid visu
  const p={kind:'sets',mode:'live',product:'香槟杯',mainCount:1,researchLinks:page},settings={textReady:true},assets=[{mime:'image/png'}],quote=()=>({cost:5});
  const estimate=x=>estimatePlan(x,settings,assets,quote);
  assert.equal(estimate(p).researchCalls,1);assert.equal(estimate({...p,researchEnabled:false}).researchCalls,0);
- const webResearch={status:'succeeded',scope:'commerce-images',key:researchKey(p),checkedAt:new Date().toISOString(),sources:[{imageFile:'a.jpg',analysis:{relevant:true}}]};
+ const webResearch={status:'succeeded',scope:'commerce-images',key:researchKey(p),checkedAt:new Date().toISOString(),sources:[{url:product,imageFile:'a.jpg',analysis:{relevant:true}}]};
  assert.equal(estimate({...p,webResearch}).researchCalls,0);
  assert.equal(estimate({...p,product:'另一个商品',webResearch}).researchCalls,1);
  assert.equal(estimate({...p,webResearch:{...webResearch,checkedAt:'2020-01-01'}}).researchCalls,1);
