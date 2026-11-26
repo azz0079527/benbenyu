@@ -19,8 +19,8 @@ fs.appendFileSync(root+'public/style.css',`
 .batch-kind{font-size:12px;font-weight:600;border:1px solid #dce4ec;border-radius:12px;padding:3px 10px;color:#294458;background:#f8fafc}
 .compact-batch-meta time{font-size:12px;color:#75899e}
 .compact-batch-actions button,.compact-batch-actions a{font-size:12px;white-space:nowrap}
-.batch-recreate{background:#d8f24a;color:#24330b;border:1px solid #c4df39;border-radius:18px;padding:8px 14px}
-.batch-recreate:hover{background:#cbe638}
+.batch-recreate{background:var(--color-primary);color:var(--color-on-primary);border:1px solid var(--color-primary);border-radius:18px;padding:8px 14px}
+.batch-recreate:hover{background:var(--color-primary-hover)}
 .compact-batch-actions .outline{padding:7px 12px;border-radius:18px;border-color:#dce4ec}
 .compact-batch-images{display:flex;gap:12px;overflow-x:auto;overscroll-behavior-x:contain;padding-top:12px;padding-bottom:5px}
 .batch-image-tile{flex:0 0:280px;flex:0 0 clamp(220px,24vw,280px);min-width:0}

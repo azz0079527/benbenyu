@@ -63,7 +63,7 @@ async function openAccount(){
   const list=dialog.querySelector('.auth-user-list');
   async function refreshUsers(){const {users}=await request('users');list.innerHTML=`<h3>已有用户 <small>${users.length}</small></h3>`+users.map(u=>`<div><span>${esc(u.name)}<small>${esc(u.username)}</small></span><span>${u.role==='admin'?'管理员':'用户'}</span></div>`).join('');}
   try{await refreshUsers();}catch(e){list.textContent=e.message;}
-  const form=dialog.querySelector('form');form.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form)),error=form.querySelector('[role="alert"]'),submit=form.querySelector('[type="submit"]');error.textContent='';if(data.password!==data.confirm){error.textContent='两次输入的密码不一致。';return;}submit.disabled=true;try{await request('users',data);form.reset();await refreshUsers();error.style.color='#365d39';error.textContent='用户已创建，可使用新账号登录。';}catch(e){error.style.color='';error.textContent=e.message;}finally{submit.disabled=false;}};
+  const form=dialog.querySelector('form');form.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form)),error=form.querySelector('[role="alert"]'),submit=form.querySelector('[type="submit"]');error.textContent='';if(data.password!==data.confirm){error.textContent='两次输入的密码不一致。';return;}submit.disabled=true;try{await request('users',data);form.reset();await refreshUsers();error.style.color='seagreen';error.textContent='用户已创建，可使用新账号登录。';}catch(e){error.style.color='';error.textContent=e.message;}finally{submit.disabled=false;}};
 }
 
 /* Account dropdown */
