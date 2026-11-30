@@ -20,3 +20,22 @@ test('multi-SKU execution only contains selected product mapping and its paramet
  const out=compileImageExecution(project,{...c,typeId:'specs',skuIds:['two'],referenceAssetIds:['b'],prompt:'展示本款完整商品及已知规格'}).prompt;
  assert.match(out,/350ml/);assert.match(out,/陶瓷/);assert.doesNotMatch(out,/190ml|内部款式甲|内部款式乙/);assert.match(out,/referenceImages":\[1\]/);
 });
+
+test('support constraints supplement execution without rewriting the card or requiring new props',()=>{
+ const card={...c,prompt:'一支普通香烟架在朝向前方的烟槽上，接触稳定自然。标题“闲叙从容”。'};
+ const before=structuredClone({p,card});
+ const out=compileImageExecution(p,card);
+ assert.ok(out.prompt.includes(card.prompt));
+ for(const requirement of ['烟身须平直、呈圆柱','滤嘴不扭转、不变形、不与烟身错位','结构分界清楚','不与玻璃或其他承托面融成一块','不得为了构图、透视或装饰','写进提示词不等于成图已经合格'])assert.ok(out.prompt.includes(requirement));
+ const noProps=compileImageExecution(p,c).prompt;
+ assert.match(noProps,/仅适用于本卡已有的物体和动作，不新增道具或使用动作/);
+ assert.match(noProps,/若本卡包含香烟/);
+ assert.deepEqual({p,card},before);
+});
+
+test('execution defaults to no tobacco props and does not treat AI card requests as user authorization',()=>{
+ const project={...p,platform:'抖音电商'};const before=structuredClone(project);
+ const out=compileImageExecution(project,{...c,prompt:'烟槽上加一支烟，烟雾升起。'}).prompt;
+ for(const text of ['默认不画香烟、烟头','不等于用户明确要求','用户要求不出现','本图职责不允许出现','不是实时合规认证','目标平台：抖音电商','没有可辨认的本项目用户明确要求时，按默认不画执行'])assert.ok(out.includes(text));
+ assert.deepEqual(project,before);
+});

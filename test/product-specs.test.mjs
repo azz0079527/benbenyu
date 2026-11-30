@@ -1,7 +1,67 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatProductBrief,productBriefPrompt,syncMaterialBrief} from '../lib/product-brief.mjs';
+import {analyzeSetsBrief,formatProductBrief,productBriefPrompt,stripSelectedMaterialFromSellingPoints,syncMaterialBrief,updateSetsUserParameters} from '../lib/product-brief.mjs';
+import {confirmedSpecs,setsCopy} from '../lib/sets-copy.mjs';
 const base={product:'高脚杯',sellingPoints:'紫色杯柄',audience:'建议：家居用户',scenarios:'建议：餐桌陈列'};
+
+const refs=[{id:'photo'},{id:'chart'}];
+const sets={kind:'sets',setsCopyWorkflow:true,assetIds:['photo','chart'],assetPurposes:{chart:'spec'}};
+async function analyzeChart(project,specs,reviewNotes=''){
+ const out=await analyzeSetsBrief({},project,refs,async(_settings,_prompt,assets)=>{
+  return assets[0].id==='photo'?{...base,specs:'重量：999g'}:{specs,reviewNotes};
+ });
+ return formatProductBrief(out,'','',project,{legacy:true});
+}
+
+test('常规套图采用清晰的参数图原值，锁定时允许单位大小写不同',async()=>{
+ const out=await analyzeChart(sets,'杯口直径：42±1mm\n容量：285mL\n容量：285ml\n重量：136g');
+ assert.equal(out.specs,'杯口直径：42±1MM\n容量：285ML\n重量：136G');
+ assert.equal(out.reviewNotes,'');
+ const p={...sets,brief:out.brief,analysisSource:'ai'};
+ const card={typeId:'specs',lockedCopy:{headline:'规格',subheadline:'',paramText:'容量：285ml\n重量：136g'}};
+ assert.equal(setsCopy(p,card).paramText,'容量：285ML\n重量：136G');
+ assert.throws(()=>setsCopy(p,{...card,lockedCopy:{...card.lockedCopy,paramText:'容量：286ML'}}),/未确认规格/);
+ assert.deepEqual(confirmedSpecs({...p,assetIds:['photo']}),[]);
+});
+
+test('未确认规格校验仅检查规格图的上图文案',()=>{
+ const card={typeId:'poster',description:'从约5°俯视取景。',
+  prompt:'正面机位偏差不超过5°，杯口和底座均不裁切。',
+  lockedCopy:{headline:'紫茎直身造型',subheadline:'',paramText:'容量：285ml'}};
+ assert.deepEqual(setsCopy(sets,card),card.lockedCopy);
+ const project={...sets,confirmedSpecs:[{label:'容量',value:'285ml'}]};
+ const specCard={...card,typeId:'specs-detail'};
+ assert.deepEqual(setsCopy(project,specCard),card.lockedCopy);
+ for(const [key,value] of [['headline','商品耐温不超过5°C'],['subheadline','容量286ml'],['paramText','重量：136g']]){
+  assert.throws(()=>setsCopy(project,{...specCard,lockedCopy:{...card.lockedCopy,[key]:value}}),/未确认规格/);
+ }
+ assert.throws(()=>setsCopy(project,{...specCard,lockedCopy:{...card.lockedCopy,paramText:'适合送礼'}}),/参数文案须逐行/);
+});
+
+test('同一款式冲突的参数不采用，手填优先，未标明的款式单独提示',async()=>{
+ const p={...sets,multiSku:true,skus:[{id:'one',name:'小款'},{id:'two',name:'大款'}],
+  confirmedSpecs:[{skuId:'one',label:'容量',value:'290mL'}]};
+ const out=await analyzeChart(p,'小款：容量：285ml\n小款：重量：136g\n小款：净重：140G\n大款：重量：200g\n容量：500ml','大款底径看不清，请核对。');
+ assert.equal(out.specs,'小款：容量：290mL\n大款：重量：200G');
+ assert.match(out.reviewNotes,/136G、140G/);
+ assert.match(out.reviewNotes,/款式归属不明/);
+ assert.match(out.reviewNotes,/底径看不清/);
+ assert.doesNotMatch(out.reviewNotes,/285ML/);
+ const analyzed={...p,brief:out.brief,analysisSource:'ai'};
+ assert.deepEqual(confirmedSpecs(analyzed,{skuIds:['one']}).map(row=>row.value),['290mL']);
+ assert.deepEqual(confirmedSpecs(analyzed,{skuIds:['two']}).map(row=>row.value),['200G']);
+});
+
+test('重跑识图时保留简报中改过的手填规格',async()=>{
+ const first=await analyzeChart(sets,'容量：285ml\n重量：136g');
+ const previous={...sets,analysisSource:'ai',analysisUserBrief:'原手填资料',brief:first.brief};
+ const edited={...previous,brief:first.brief.replace('285ML','290mL')};
+ edited.analysisUserBrief=updateSetsUserParameters(previous,edited);
+ assert.match(edited.analysisUserBrief,/容量：290mL/);
+ assert.doesNotMatch(edited.analysisUserBrief,/重量/);
+ const second=await analyzeChart(edited,'容量：285ml\n重量：138g');
+ assert.equal(second.specs,'容量：290mL\n重量：138G');
+});
 test('参数保留用户原值、单位和范围，核对提醒独立展示',()=>{
   const specs='容量：320 mL\n高度：22.5 cm\n重量：150–160 g\n型号：A-02';
   const result=formatProductBrief({...base,specs,reviewNotes:'底座直径文字不清，请核对原图。'});
@@ -21,6 +81,16 @@ test('未提供参数时仅展示未提供，不附加缺失项清单',()=>{
   assert.ok(result.brief.endsWith('5. 具体参数\n未提供'));assert.equal(result.reviewNotes,'');assert.ok(!result.brief.includes('待确认'));
   const prompt=productBriefPrompt({brief:'容量320 mL，材质待确认'});
   for(const requirement of ['保留原始数值、单位','不换算','禁止凭外观猜测','不要增加“待确认”清单','reviewNotes 单独'])assert.ok(prompt.includes(requirement));
+});
+
+test('电商套图只在参数同步已选材质，清理旧行时保留原卖点',()=>{
+  const generated=formatProductBrief({...base,specs:'容量：190±10ml'},'钠钙玻璃','',{kind:'sets'},{legacy:true});
+  assert.doesNotMatch(generated.brief,/已选材质/);
+  assert.match(generated.specs,/材质：钠钙玻璃/);
+  const old=generated.brief.replace('紫色杯柄','紫色杯柄\n已选材质：钠钙玻璃。');
+  assert.equal(stripSelectedMaterialFromSellingPoints(old),generated.brief);
+  const changed=syncMaterialBrief(old,'高硼硅','钠钙玻璃',{includeMaterialInSellingPoints:false});
+  assert.equal(changed,generated.brief.replace('材质：钠钙玻璃','材质：高硼硅'));
 });
 
 test('常见材质只作为待选建议，选择后同步卖点和参数且支持自定义',()=>{

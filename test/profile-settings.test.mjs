@@ -4,7 +4,8 @@ const records=new Map();const store={get:(k,id)=>structuredClone(records.get(k+'
 const auth=createAuth(store);let cookie='';
 async function call(path,payload,method='POST',useCookie=cookie){const req={method,headers:{cookie:useCookie},socket:{remoteAddress:'test'}},headers={};let result;const res={setHeader:(k,v)=>headers[k]=v};try{await auth.handle(req,res,path,async()=>payload,(r,status,value)=>result={status,...value});}catch(e){return {status:e.status,error:e.message};}if(headers['Set-Cookie'])cookie=headers['Set-Cookie'].split(';')[0];return result;}
 const admin=await call('/api/auth/setup',{username:'testadmin',password:'initial-test-123',name:'测试'});assert.equal(admin.status,201);
-const registered=await call('/api/auth/register',{username:'member001',password:'initial-test-123',confirm:'initial-test-123'},'POST','');assert.equal(registered.status,201);
+const created=await call('/api/auth/users',{username:'member001',password:'initial-test-123'});assert.equal(created.status,201);
+const registered=await call('/api/auth/login',{username:'member001',password:'initial-test-123'},'POST','');assert.equal(registered.status,200);
 const u=registered.user;
 const body={name:'普通成员',bio:'个人简介测试',avatarUrl:'',avatarFrame:6,role:'admin',id:admin.user.id};
 const saved=await call('/api/auth/profile',body);assert.equal(saved.status,200);assert.equal(saved.user.role,'user');assert.equal(saved.user.id,u.id);assert.equal(saved.user.bio,body.bio);assert.equal(store.get('users',admin.user.id).name,'测试');

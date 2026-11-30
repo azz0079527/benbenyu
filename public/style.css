@@ -519,7 +519,7 @@ dialog:has(.image-workspace){width:calc(100vw - 48px);max-width:1880px;height:ca
 #app.page-sets:not(.page-clothing):not(.page-aplus) .sets-workspace .upload-add-tile{min-height:116px;padding:6px}
 #app.page-sets:not(.page-clothing):not(.page-aplus) .sets-workspace .upload-add-tile strong{font-size:11px}
 #app.page-sets:not(.page-clothing):not(.page-aplus) .sets-workspace .upload-add-tile small{font-size:10px}
-#app.page-sets:not(.page-clothing):not(.page-aplus) .sets-workspace .upload-preview-item .asset-purpose{min-height:30px;margin-top:5px;font-size:11px;padding:3px 0}
+#app.page-sets:not(.page-clothing):not(.page-aplus) .sets-workspace .upload-preview-item .asset-purpose{min-height:30px;margin-top:5px;font-size:11px;padding-block:3px}
 #app.page-sets:not(.page-clothing):not(.page-aplus) .sets-workspace .upload-preview-remove{width:22px;height:22px;font-size:15px;right:3px;top:3px}
 
 /* Shared AI action emphasis. */
@@ -791,6 +791,7 @@ dialog:has(.image-workspace){width:calc(100vw - 48px);max-width:1880px;height:ca
 #app.page-sets:not(.page-aplus):not(.page-clothing) .brief-section-heading .workflow-step-number{display:inline;width:auto;height:auto;background:none;border:0;color:inherit;font-size:inherit;font-weight:inherit;border-radius:0;margin:0}
 #app.page-sets:not(.page-aplus):not(.page-clothing) .brief-section-heading .workflow-step-number:after{content:none}
 #app.page-sets:not(.page-aplus):not(.page-clothing) .brief-section-heading p{font-size:12px;line-height:18px;color:var(--color-muted)}
+#app.page-sets:not(.page-aplus):not(.page-clothing) .brief-section-heading .sets-upload-note{color:#b42318}
 #app.page-sets:not(.page-aplus):not(.page-clothing) :is(.field input,.field textarea,.field select,.planning-grid label,.free-type-row){border-color:var(--color-border);border-radius:10px;background:#fff;color:var(--color-text)}
 #app.page-sets:not(.page-aplus):not(.page-clothing) input[type=checkbox]{accent-color:var(--color-primary)}
 #app.page-sets:not(.page-aplus):not(.page-clothing) :is(.plan-drawer-tab,.parameter-reset){background:#fff;color:var(--color-text);border-color:var(--color-stroke);box-shadow:none}
@@ -900,8 +901,10 @@ body:has(#app.page-sets:not(.page-aplus):not(.page-clothing)) .image-workspace-t
 #app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) .plan-drawer-tab:is(:hover,:active){background:var(--color-primary-hover);border-color:var(--color-primary-hover)}
 #app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) .plan-drawer-tab b{color:inherit}
 #app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) .plan-drawer-tab b.has-plan{background:var(--color-primary-hover)}
-#app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) button[data-action="visual-analyze"]{color:var(--color-on-primary)}
-#app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) button[data-action="visual-analyze"]:is(:hover,:active){background:var(--color-primary-hover);border-color:var(--color-primary-hover)}
+#app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) .sets-visual-section button[data-action="visual-analyze"]{color:var(--color-on-primary)}
+#app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) .sets-visual-section button[data-action="visual-analyze"]:is(:hover,:active){background:var(--color-primary-hover);border-color:var(--color-primary-hover)}
+#app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) .sets-visual-drawer .plan-drawer-scroll > button[data-action="visual-analyze"]{background:var(--color-card);border-color:var(--color-stroke);color:var(--color-text)}
+#app.page-sets:not(.page-aplus):not(.page-clothing):not(.lab-app) .sets-visual-drawer .plan-drawer-scroll > button[data-action="visual-analyze"]:is(:hover,:active){background:var(--color-page)}
 #app.page-sets:not(.page-aplus):not(.page-clothing) .brief-ai-actions [data-action=analyze],
 #app.page-sets:not(.page-aplus):not(.page-clothing) .brief-ai-actions [data-action=analyze]:is(:hover,:active,:disabled){height:40px;min-height:40px;background:var(--color-selected-fill);border-color:var(--color-selected-fill);color:var(--color-on-selected);box-shadow:none;filter:none}
 #app.page-sets:not(.page-aplus):not(.page-clothing) :is(.plan-drawer-tab,.brief-ai-actions [data-action=analyze]) svg{color:inherit;stroke:currentColor}
@@ -1034,4 +1037,662 @@ body:has(#app.page-sets:not(.page-aplus):not(.page-clothing)) #type-picker foote
  #app.page-my .my-kind-tabs::-webkit-scrollbar-track{background:transparent}
  #app.page-my .my-kind-tabs::-webkit-scrollbar-thumb{background:var(--color-stroke);border-radius:3px}
  #app.page-my .my-kind-tabs::-webkit-scrollbar-corner{background:transparent}
+}
+
+/* Original sets: visual exploration and compact read-only plan context. */
+.page-sets:not(.lab-app) .sets-visual-section strong{display:block;margin:12px 0;overflow-wrap:anywhere}
+#app.planning-dock.page-sets:not(.lab-app) .plan-drawer-tab.sets-visual-tab{top:calc(var(--planning-tab-top,170px) + 162px)}
+.page-sets:not(.lab-app) .sets-direction-results article{padding:16px 0;border-bottom:1px solid var(--line,#ddd)}
+.page-sets:not(.lab-app) .sets-direction-results p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.page-sets:not(.lab-app) .sets-guidance{position:sticky;top:0;z-index:4;min-height:104px;padding:12px 16px;background:var(--panel,#fff);border-bottom:1px solid var(--line,#ddd)}
+.page-sets:not(.lab-app) .sets-guidance h3,.page-sets:not(.lab-app) .sets-guidance p{margin:0 0 6px}
+.page-sets:not(.lab-app) .sets-guidance-points{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:18px}
+.page-sets:not(.lab-app) .sets-guidance summary{font-size:12px;cursor:pointer}
+.page-sets:not(.lab-app) .sets-guidance-full{white-space:pre-wrap;max-height:45vh;overflow:auto}
+
+/* Product image entry points in the e-commerce sets workbench */
+.page-sets .upload-area.sets-product-upload {
+  display: block;
+  min-height: 0;
+  padding: 8px;
+  cursor: default;
+  border-color: var(--color-stroke);
+  background: var(--color-page);
+}
+.page-sets .upload-area.sets-product-upload.dragging {
+  border-color: var(--color-primary);
+  background: var(--color-selected-fill);
+}
+.sets-upload-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  min-height: 116px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px dashed var(--color-stroke);
+  border-radius: 8px;
+  text-align: center;
+}
+.sets-product-upload:not(.has-images) .sets-upload-tile {
+  grid-column: 1 / -1;
+  align-items: center;
+  border: 0;
+}
+.sets-upload-tile :is(.sets-upload-local, .sets-upload-library) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 3px 4px;
+  border: 1px solid var(--color-stroke);
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sets-product-upload:not(.has-images) .sets-upload-tile :is(.sets-upload-local, .sets-upload-library) { width: 120px; }
+.sets-upload-tile .sets-upload-library {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.sets-upload-tile .sets-upload-library:hover {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+.sets-upload-tile .sets-upload-local:focus-within { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.sets-upload-tile svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.page-sets .sets-upload-tile small, .page-sets .sets-upload-help small { margin: 0; color: var(--color-muted); font-size: 11px; line-height: 1.5; }
+.sets-upload-help { display: grid; gap: 4px; padding: 8px 4px 4px; text-align: center; }
+.sets-upload-sample { justify-content: flex-end; }
+@media (max-width: 680px) {
+  #app.page-sets .sets-workspace .sets-product-upload .upload-preview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Shared by the page and independently scrolling workspaces. */
+.workspace-back-to-top {
+ position: fixed;
+ z-index: 40;
+ right: 24px;
+ bottom: max(24px, env(safe-area-inset-bottom));
+ display: inline-flex;
+ align-items: center;
+ justify-content: center;
+ gap: 6px;
+ min-height: 40px;
+ padding: 0 14px;
+ border-radius: 999px;
+ background: var(--color-text);
+ color: #fff;
+ box-shadow: 0 4px 16px color-mix(in srgb, var(--color-text) 18%, transparent);
+ font-size: 13px;
+ font-weight: 600;
+ white-space: nowrap;
+}
+.workspace-back-to-top[hidden] { display: none; }
+.workspace-back-to-top:hover { background: var(--color-section); }
+.workspace-back-to-top:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+@media (max-width: 680px) {
+ .workspace-back-to-top { right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); }
+}
+
+/* Bulk review of selected main images */
+
+.sets-detail-main-review{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px}
+.sets-detail-main-review>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.sets-detail-main-review img{width:72px;height:72px;object-fit:contain;border-radius:6px}
+.sets-detail-main-review>button{justify-self:start}
+
+
+/* Text fields use the same palette across the shared and module stylesheets. */
+:where(
+  select, textarea,
+  input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color],
+            [type=button], [type=submit], [type=reset], [type=image])
+):not(:where(
+  .planning-grid select:not(.aplus-planning *, .aplus-params *),
+  .home-settings-group select, .home-mode select,
+  .my-search input, .sa-search input, .counter-controls input, .lab-counter input,
+  .cloth-scene header input, .smart-task > header > input
+)) {
+  background-color: var(--color-page) !important;
+  border: 1px solid var(--color-stroke) !important;
+  color: var(--color-text) !important;
+
+  &:is(:focus, :open, [aria-expanded="true"]) {
+    border-color: var(--color-primary) !important;
+    outline: 1px solid var(--color-primary) !important;
+    outline-offset: 0 !important;
+    box-shadow: none !important;
+  }
+
+  &::placeholder {
+    color: var(--color-muted) !important;
+  }
+}
+
+/* Composite fields already draw their border on the surrounding element. */
+:where(
+  .planning-grid:not(.aplus-planning *, .aplus-params *) label:has(> select),
+  .home-settings-group label:has(> select), .home-mode:has(> select),
+  .my-search, .sa-search
+) {
+  background-color: var(--color-page) !important;
+  border-color: var(--color-stroke) !important;
+
+  &:is(:focus-within, :has(> select:is(:open, [aria-expanded="true"]))) {
+    border-color: var(--color-primary) !important;
+    outline: 1px solid var(--color-primary) !important;
+    outline-offset: 0 !important;
+  }
+
+  & > :is(select, input) {
+    color: var(--color-text) !important;
+    background-color: transparent !important;
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  & > input::placeholder {
+    color: var(--color-muted) !important;
+  }
+}
+
+:where(.counter-controls, .lab-counter) {
+  background-color: var(--color-page) !important;
+  box-shadow: inset 0 0 0 1px var(--color-stroke);
+
+  &:focus-within {
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+  }
+
+  & > input {
+    color: var(--color-text) !important;
+    outline: none !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Field labels and the help text immediately associated with a control. */
+:where(
+  .field > span, .field > .row > span, .planning-grid label > span, .sa-field > span,
+  .home-description label, .pf-field, .cloth-global > span, .smart-param-label, .smart-label,
+  label[for="smart-prompt"], label[for="retouch-prompt"], label[for="anyedit-prompt"]
+) {
+  color: var(--color-section) !important;
+}
+
+:where(label:has(> select, > textarea, > input:not(
+  [type=hidden], [type=checkbox], [type=radio], [type=range], [type=file], [type=color],
+  [type=button], [type=submit], [type=reset], [type=image]
+))) {
+  color: var(--color-section) !important;
+
+  & > span:first-child { color: var(--color-section) !important; }
+  & small { color: var(--color-muted) !important; }
+}
+
+:where(
+  .field > small, .field > span > small, .smart-param-label small, .smart-label small,
+  .smart-params small, .smart-note, .pf-input-wrap small, .replica-hint, .replica-limit:not(.is-error)
+) {
+  color: var(--color-muted) !important;
+}
+
+/* Style the browser's select popup while keeping the native form value and keyboard behavior. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  :where(select:not([multiple], [size]:not([size="1"]))) {
+    appearance: base-select;
+    anchor-name: --select-control;
+    anchor-scope: --select-control;
+    gap: 0;
+    align-items: center;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  select:not([multiple], [size]:not([size="1"]))::picker(select) {
+    appearance: base-select;
+    position-anchor: --select-control;
+    position-area: none;
+    inset: auto;
+    top: anchor(bottom);
+    left: anchor(left);
+    margin: 0;
+    box-sizing: border-box;
+    width: max-content;
+    min-width: anchor-size(width);
+    max-width: calc(100dvw - 16px);
+    max-height: min(320px, 50dvh);
+    overflow: auto;
+    padding: 4px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-card);
+    box-shadow: 0 4px 16px rgb(17 22 40 / 10%);
+  }
+
+  :where(
+    .planning-grid:not(.aplus-planning *, .aplus-params *) label:has(> select),
+    .home-settings-group label:has(> select), .home-mode:has(> select)
+  ) {
+    anchor-name: --select-field;
+    anchor-scope: --select-field;
+  }
+
+  :is(
+    .planning-grid:not(.aplus-planning *, .aplus-params *) label,
+    .home-settings-group label, .home-mode
+  ) > select::picker(select) {
+    position-anchor: --select-field;
+  }
+
+  /* Prevent the selected value from setting the width of the closed control. */
+  select > button {
+    display: contents;
+  }
+
+  select selectedcontent {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  select::picker-icon {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: 4px;
+    color: var(--color-text);
+    font-size: 0.8em;
+  }
+
+  :where(.home-settings-group label:has(> svg), .home-mode) > select::picker-icon {
+    display: none;
+  }
+}
+
+#app .aplus-style-list {
+  top: 100%;
+  right: auto;
+  box-sizing: border-box;
+  min-width: 100%;
+  width: max-content;
+  max-width: calc(100dvw - 16px);
+  max-height: min(320px, 50dvh);
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-card);
+  box-shadow: 0 4px 16px rgb(17 22 40 / 10%);
+}
+
+select:not([multiple], [size]:not([size="1"])) option,
+.aplus-style-list > button[role="option"] {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-card);
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  white-space: nowrap;
+}
+select:not([multiple], [size]:not([size="1"])) option {
+  gap: 0;
+}
+.aplus-style-list > button[role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+select:not([multiple], [size]:not([size="1"])) option::checkmark {
+  order: 1;
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+  color: var(--color-primary);
+  font-size: 16px;
+}
+.aplus-style-list > button[aria-selected="true"]::after {
+  content: "✓" / "";
+  color: var(--color-primary);
+  font-size: 16px;
+}
+select:not([multiple], [size]:not([size="1"])) option:checked,
+.aplus-style-list > button[aria-selected="true"] {
+  background: var(--color-selected-fill);
+  color: var(--color-on-selected);
+  font-weight: 700;
+}
+select:not([multiple], [size]:not([size="1"])) option:hover:not(:disabled),
+select:not([multiple], [size]:not([size="1"])) option:focus-visible:not(:checked, :disabled),
+.aplus-style-list > button[role="option"]:hover,
+.aplus-style-list > button[role="option"]:focus-visible:not([aria-selected="true"]) {
+  background: var(--color-page);
+}
+select:not([multiple], [size]:not([size="1"])) option:disabled {
+  color: var(--color-muted);
+}
+
+#app .current-project-toolbar .gallery-control-group button.selected,
+#app .sets-workspace .compact-batch .batch-heading .batch-kind {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 700;
+}
+
+#app.page-sets:not(.page-aplus, .page-clothing, .lab-app) .sets-workspace
+  :is(.gallery-display-controls button[aria-pressed="true"], .planning-tabs button.active) {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+#app.page-sets:not(.page-aplus, .page-clothing, .lab-app) .sets-workspace .planning-tabs button.active span {
+  color: inherit;
+}
+
+#app .sets-workspace select.asset-purpose {
+  position: relative;
+  border-radius: 10px;
+  padding-inline: 14px;
+  justify-content: center;
+  text-align: center;
+  text-align-last: center;
+}
+
+#app .sets-workspace select.asset-purpose::picker-icon {
+  position: absolute;
+  inset-inline-end: 5px;
+  margin: 0;
+  padding: 0;
+}
+
+#app .sets-workspace select.asset-purpose option {
+  text-align: start;
+  text-align-last: start;
+}
+
+:is(#app.page-home, #app .online-service-header) .home-service-menu > summary,
+#app .online-service-header .service-control.service-membership {
+  --activity-red: color-mix(in srgb, var(--color-danger) 78%, black);
+  background: var(--activity-red);
+  border-color: var(--activity-red);
+  color: var(--color-on-primary);
+}
+:is(#app.page-home, #app .online-service-header) .home-service-menu > summary:hover,
+#app .online-service-header .service-control.service-membership:hover {
+  background: color-mix(in srgb, var(--activity-red) 92%, black);
+}
+
+/* Shared action buttons. Existing module styles still determine layout and width. */
+:is(button, a, label):is(
+  .primary, .btn--primary, .home-start, .my-primary, .mg-primary, .auth-submit,
+  .lab-primary, .lab-library-confirm, .vip-buy, .vip-confirm, [data-vip-package], .batch-recreate,
+  .cloth-talent-button, .pf-footer > button, .pf-password-dialog [type="submit"],
+  .home-case-body button[data-action="restore-batch"],
+  .sets-visual-section button[data-action="visual-analyze"], .smart-planner [data-smart-plan="ai"]
+):not([aria-pressed], [aria-selected], [aria-expanded], [aria-haspopup], [role="tab"], .task-delete-confirm *, .parameter-reset) {
+  --button-fill: var(--color-primary);
+  --button-border: var(--color-primary);
+  --button-ink: var(--color-on-primary);
+  --button-padding: 16px;
+  --button-gap: 8px;
+
+  &:is(:hover, :active) {
+    --button-fill: var(--color-primary-hover);
+    --button-border: var(--color-primary-hover);
+  }
+}
+
+:is(button, a, label):is(
+  .outline, .my-secondary, .mg-button:not(.mg-primary), .vip-dialog-secondary,
+  .batch-panel a[href$="/export"], .replica-batch a[download], [data-replica-restore], .vip-heading-actions > button, .vip-account-links > button,
+  .home-case-body button[data-action="preview"],
+  .smart-prompt-tools > button, .replica-prompt-actions > button, .smart-planner [data-smart-apply],
+  .smart-planner [data-smart-plan="local"], .smart-planner [data-smart-add],
+  .lab-asset-library [data-library-close], .sets-visual-drawer [data-action="visual-analyze"]
+):not([aria-pressed], [aria-selected], [aria-expanded], [aria-haspopup], [role="tab"], .parameter-reset) {
+  --button-fill: var(--color-card);
+  --button-border: var(--color-stroke);
+  --button-ink: var(--color-text);
+  --button-padding: 12px;
+  --button-gap: 6px;
+
+  &:is(:hover, :active) {
+    --button-fill: var(--color-page);
+  }
+}
+
+/* Apply the shared appearance after older module-specific button declarations. */
+:is(button, a, label):is(
+  .primary, .btn--primary, .home-start, .my-primary, .mg-primary, .auth-submit,
+  .lab-primary, .lab-library-confirm, .vip-buy, .vip-confirm, [data-vip-package], .batch-recreate, .cloth-talent-button,
+  .pf-footer > button, .pf-password-dialog [type="submit"],
+  .home-case-body button[data-action="restore-batch"],
+  .sets-visual-section button[data-action="visual-analyze"], .smart-planner [data-smart-plan="ai"],
+  .outline, .my-secondary, .mg-button, .vip-dialog-secondary, .batch-panel a[href$="/export"],
+  .replica-batch a[download], [data-replica-restore], .vip-heading-actions > button, .vip-account-links > button, .home-case-body button[data-action="preview"],
+  .smart-prompt-tools > button, .replica-prompt-actions > button, .smart-planner [data-smart-apply],
+  .smart-planner [data-smart-plan="local"], .smart-planner [data-smart-add],
+  .lab-asset-library [data-library-close], .sets-visual-drawer [data-action="visual-analyze"]
+):not([aria-pressed], [aria-selected], [aria-expanded], [aria-haspopup], [role="tab"], .task-delete-confirm .primary, .parameter-reset) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 var(--button-padding) !important;
+  gap: var(--button-gap) !important;
+  border: 1px solid var(--button-border) !important;
+  border-radius: 10px !important;
+  background: var(--button-fill) !important;
+  color: var(--button-ink) !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 22px !important;
+  box-shadow: none !important;
+
+  &:is(:focus-visible, label:has(:focus-visible)) {
+    outline: 2px solid var(--color-primary) !important;
+    outline-offset: 3px;
+  }
+
+  & svg {
+    color: inherit;
+  }
+
+  &:is(:disabled, [aria-disabled="true"], label:has(input:disabled)) {
+    --button-fill: var(--color-page) !important;
+    --button-border: var(--color-border) !important;
+    --button-ink: var(--color-muted) !important;
+    cursor: not-allowed !important;
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
+}
+
+:is(button, a):is(
+  .text-button, .mg-link, .my-clear, .sa-text, .sa-stat-link, .home-section-link,
+  [data-smart-library], [data-replica-library], [data-anyedit-library], [data-edit-library], [data-rt="library"], [data-wb="library"]
+):not(
+  .primary, .outline, .task-delete-menu, .task-delete, .parameter-reset, .dialog-close,
+  [aria-pressed], [aria-selected], [aria-expanded], [aria-haspopup], [role="tab"],
+  [data-action="analyze"], [data-action="visual-analyze"], [data-action="close-sets-visual"],
+  a[href$="/export"]
+) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--color-text) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+
+  &:hover:not(:disabled, [aria-disabled="true"]) {
+    text-decoration: underline;
+  }
+}
+
+.batch-more > summary {
+  background: var(--color-card);
+  border-color: var(--color-stroke);
+  color: var(--color-text);
+  box-shadow: none;
+
+  &:hover {
+    background: var(--color-page);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+}
+
+/* Shared planning handles use the approved sets-workbench treatment. */
+#app .plan-drawer-tab {
+  width: 36px !important;
+  border: 1px solid var(--color-primary) !important;
+  border-radius: 12px !important;
+  background: var(--color-primary) !important;
+  color: var(--color-on-primary) !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+#app .plan-drawer-tab:is(:hover, :active) {
+  background: var(--color-primary-hover) !important;
+  border-color: var(--color-primary-hover) !important;
+}
+#app .plan-drawer-tab :is(span, i, svg, b) {
+  color: inherit !important;
+}
+#app .plan-drawer-tab b {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent !important;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 500;
+}
+#app .plan-drawer-tab b.has-plan {
+  background: var(--color-primary-hover) !important;
+}
+
+/* Reset controls retain their size and use the same white surface as sets. */
+#app :is(.parameter-reset, .aplus-reset, .lab-material-reset) {
+  background: var(--color-card) !important;
+  border: 1px solid var(--color-stroke) !important;
+  color: var(--color-text) !important;
+  box-shadow: none !important;
+}
+#app :is(.parameter-reset, .aplus-reset, .lab-material-reset):hover {
+  background: var(--color-page) !important;
+  border-color: var(--color-stroke) !important;
+}
+#app :is(.parameter-reset, .aplus-reset, .lab-material-reset):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+/* Shared result controls use the sets workbench's selected state. */
+#app :is(
+  .gallery-control-group button.selected,
+  .gallery-display-controls button[aria-pressed="true"],
+  .aplus-result-tabs button.active,
+  .replica-result-tabs button[aria-pressed="true"],
+  .replica-view button[aria-pressed="true"],
+  .batch-heading .batch-kind
+) {
+  background: var(--color-primary) !important;
+  border-color: var(--color-primary) !important;
+  color: var(--color-on-primary) !important;
+}
+#app :is(
+  .gallery-control-group button.selected,
+  .aplus-result-tabs button.active,
+  .replica-result-tabs button[aria-pressed="true"],
+  .batch-heading .batch-kind
+) {
+  font-weight: 700;
+}
+#app :is(
+  .gallery-control-group button.selected,
+  .gallery-display-controls button[aria-pressed="true"],
+  .aplus-result-tabs button.active,
+  .replica-result-tabs button[aria-pressed="true"],
+  .replica-view button[aria-pressed="true"],
+  .batch-heading .batch-kind
+) svg {
+  color: inherit;
+}
+
+/* A+ product uploads share the sets workbench controls. */
+#app.page-aplus .sets-product-upload .upload-preview-item { padding: 4px; }
+#app.page-aplus .sets-product-upload .upload-preview-open { height: 76px; }
+#app.page-aplus .sets-product-upload .upload-preview-remove {
+  width: 22px;
+  height: 22px;
+  font-size: 15px;
+  right: 3px;
+  top: 3px;
+}
+#app.page-aplus .sets-product-upload .upload-preview-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+#app.page-aplus .sets-product-upload .asset-purpose {
+  min-height: 30px;
+  margin-top: 5px;
+  padding-block: 3px;
+  padding-inline: 14px;
+  border-radius: 10px;
+  text-align: center;
+  text-align-last: center;
+  justify-content: center;
+  position: relative;
+  font-size: 11px;
+}
+#app.page-aplus .sets-product-upload .asset-purpose::picker-icon {
+  position: absolute;
+  inset-inline-end: 5px;
+  margin: 0;
+  padding: 0;
+}
+#app.page-aplus .sets-product-upload .asset-purpose option {
+  text-align: start;
+  text-align-last: start;
+}
+@media (max-width: 680px) {
+  #app.page-aplus .sets-product-upload .upload-preview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

@@ -39,6 +39,9 @@ test('account setup, sessions, permissions, duplicate users, and logout',async()
     assert.equal((await call('/api/state',undefined,setup.cookie)).status,200);
     assert.equal((await call('/api/auth/login',{username:'admin',password:'incorrect'})).status,401);
     const login=await call('/api/auth/login',{username:'ADMIN',password:'Test-password-938!',remember:true});assert.equal(login.status,200);assert.match(login.rawCookie,/Max-Age=604800/);
+    assert.equal((await call('/api/state',undefined,setup.cookie)).status,401);
+    assert.equal((await call('/api/auth/session',undefined,setup.cookie)).data.reason,'SESSION_REPLACED');
+    setup.cookie=login.cookie;
     const created=await call('/api/auth/users',{username:'member',name:'成员',password:'Member-password-938!'},setup.cookie);assert.equal(created.status,201);
     assert.equal((await call('/api/auth/users',{username:'member',password:'Member-password-938!'},setup.cookie)).status,409);
     const member=await call('/api/auth/login',{username:'member',password:'Member-password-938!'});assert.equal(member.status,200);
@@ -46,17 +49,8 @@ test('account setup, sessions, permissions, duplicate users, and logout',async()
     assert.equal((await call('/api/auth/users',undefined,setup.cookie)).data.users.length,2);
     assert.equal((await call('/api/auth/logout',{},member.cookie)).status,200);
     assert.equal((await call('/api/state',undefined,member.cookie)).status,401);
-    const session=store.list('authSessions')[0];session.expiresAt=0;assert.equal((await call('/api/state',undefined,setup.cookie)).status,401);
-    const registration={username:'self-register',name:'自主注册',password:'Register-password-938!',confirm:'Register-password-938!',role:'admin'};
-    const registered=await call('/api/auth/register',registration);assert.equal(registered.status,201);assert.equal(registered.data.user.role,'user');assert.equal(registered.data.user.passwordHash,undefined);
-    assert.equal((await call('/api/auth/session',undefined,registered.cookie)).data.user.username,'self-register');
-    assert.equal((await call('/api/auth/users',undefined,registered.cookie)).status,403);
-    assert.equal((await call('/api/auth/register',registration,registered.cookie)).status,409);
-    assert.equal((await call('/api/auth/register',registration)).status,409);
-    assert.equal((await call('/api/auth/register',{...registration,username:'different',confirm:'wrong'})).status,400);
-    assert.equal((await call('/api/auth/register',{...registration,username:'!!'})).status,400);
-    assert.equal((await call('/api/auth/register',{...registration,username:'another-user'})).status,201);
-    assert.equal((await call('/api/auth/register',{...registration,username:'limited-user'})).status,429);
+    const session=store.list('authSessions').find(s=>s.userId===setup.data.user.id&&!s.replaced);session.expiresAt=0;assert.equal((await call('/api/state',undefined,setup.cookie)).status,401);
+    assert.equal((await call('/api/auth/register',{username:'unverified',password:'Register-password-938!',confirm:'Register-password-938!'})).status,400);
     for(let i=0;i<10;i++)assert.equal((await call('/api/auth/login',{username:'missing',password:'wrong'})).status,401);
     assert.equal((await call('/api/auth/login',{username:'admin',password:'Test-password-938!'})).status,429);
   }finally{await new Promise(resolve=>server.close(resolve));}

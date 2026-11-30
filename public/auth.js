@@ -11,7 +11,14 @@ async function request(path,body){
 }
 function fields(create=false){return `${create?'<label>显示名称<input name="name" autocomplete="name" maxlength="40" placeholder="如何称呼你"></label>':''}<label>账号<input name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[a-zA-Z0-9][a-zA-Z0-9_.\\-]{2,31}" placeholder="请输入账号" autocapitalize="none" spellcheck="false"></label><label>密码<span class="auth-password"><input name="password" type="password" autocomplete="${create?'new-password':'current-password'}" required ${create?'minlength="8"':''} maxlength="128" placeholder="${create?'设置至少 8 位密码':'请输入密码'}"><button type="button" data-password aria-label="显示密码">显示</button></span></label>${create?'<label>确认密码<input name="confirm" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="再次输入密码"></label>':''}`;}
 function bindPassword(root){root.querySelectorAll('[data-password]').forEach(b=>b.onclick=()=>{const input=b.previousElementSibling;const show=input.type==='password';input.type=show?'text':'password';b.textContent=show?'隐藏':'显示';b.setAttribute('aria-label',show?'隐藏密码':'显示密码');});}
+let sessionWatchStarted=false;
+function watchSession(){
+ if(sessionWatchStarted)return;sessionWatchStarted=true;const fetchSession=window.fetch.bind(window);let pending=false;
+ const check=async()=>{if(!account||pending)return;pending=true;try{const r=await fetchSession('/api/auth/session');if(r.ok){const value=await r.json();if(!value.user)location.reload();}}catch{}finally{pending=false;}};
+ setInterval(()=>{if(!document.hidden)void check();},10000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',()=>{if(!document.hidden)void check();});
+}
 export async function requireLogin(){
+  watchSession();
   let session;
   try{session=await request('session');}catch{document.querySelector('#app').innerHTML='<div class="loading">连接本地服务失败，请刷新重试。</div>';return new Promise(()=>{});}
   if(session.user){account=session.user;if(account.role==='admin'&&account.adminRole&&account.adminRole!=='super'&&!isAdminPage()){location.assign(account.adminEntry);return new Promise(()=>{});}return;}
@@ -19,8 +26,10 @@ export async function requireLogin(){
   document.title=(isAdminPage()?'管理员登录':setup?'创建管理员':'登录')+' · Shelfie';
   document.querySelector('#app').className='auth-root';
   document.querySelector('#app').innerHTML=`<main class="auth-page"><header class="auth-nav"><a class="auth-brand" href="#home" aria-label="Shelfie 首页"><img src="/brand-icon.svg" alt=""><span>Shelfie <em>AI 商品图工坊</em></span></a><nav aria-label="创作功能"><a href="#clothing">智能摄影棚</a><a class="active" href="#sets">商品图生成</a><a href="#aplus">详情图</a><a href="#history">套图记录</a></nav><a class="auth-nav-login" href="#auth-login">登录 <span aria-hidden="true">↗</span></a></header><div class="auth-stage"><section class="auth-story" aria-label="AI 商品摄影棚展示"><img class="auth-studio-image" src="/auth-product.svg" alt="商品摄影棚与商品图创作界面，展示背景切换、调光影、生成详情图和导出套图"></section><section class="auth-panel"><div class="auth-form-wrap"><h1>${setup?'开启你的创作空间':'进入 AI 智能摄影棚'}</h1><p class="auth-subtitle">${setup?'创建管理员账号，开启商品视觉创作':'上传商品，创作你的商品图片资产'}</p><form class="auth-form" id="auth-login" method="post">${fields(setup)}${setup?'<p class="auth-hint">管理员登录后，可在账号中创建其他用户。</p>':'<div class="auth-options"><label><input name="remember" type="checkbox">7 天内保持登录</label><button type="button" id="auth-help">忘记密码？</button></div>'}<p class="auth-error" role="alert" aria-live="polite"></p><button class="auth-submit" type="submit">${setup?'创建管理员并进入':'进入工作台'}<span aria-hidden="true">↗</span></button></form>${setup?'':'<p class="auth-register">还没有账号？<span>联系管理员创建</span></p>'}<div class="auth-card-note">商品套图<span>·</span>A+ 详情图<span>·</span>服装商拍</div></div></section><footer class="auth-footer"><span>© ${new Date().getFullYear()} Shelfie</span><span>让商品，被看见。</span></footer></div></main>`;
+  if(session.reason==='SESSION_REPLACED'){const message=document.createElement('p');message.className='auth-error';message.setAttribute('role','alert');message.textContent='账号已在其他设备登录，请重新登录。';document.querySelector('#auth-login').before(message);}
   const form=document.querySelector('#auth-login');bindPassword(form);if(isAdminPage()){document.querySelector('.auth-form-wrap h1,.auth-form-wrap h2').textContent=setup?'创建后台管理员':'管理员登录';document.querySelector('.auth-subtitle').textContent='登录 Shelfie 运营管理后台。';}
   document.querySelector('#auth-help')?.addEventListener('click',()=>{form.querySelector('[role="alert"]').textContent='请联系本机系统管理员协助恢复账号。';});
+  if(!setup&&!isAdminPage())return phoneRegistrationLogin(form);
   let registering=false;
   const registerLink=document.querySelector('.auth-register');
   if(!setup&&registerLink&&!isAdminPage()){
@@ -45,6 +54,35 @@ export async function requireLogin(){
     catch(e){error.textContent=e.message;submit.disabled=false;submit.textContent=setup?'创建管理员并进入 ↗':registering?'注册并进入 ↗':'进入工作台 ↗';if(toggle)toggle.disabled=false;}
   };});
 }
+function phoneRegistrationLogin(form){
+ let registering=false,timer,until=0,sentPhone='',busy=false;
+ const footer=document.querySelector('.auth-register'),title=document.querySelector('.auth-form-wrap h1,.auth-form-wrap h2'),subtitle=document.querySelector('.auth-subtitle');
+ const phone=v=>String(v||'').replace(/[\s-]/g,'').replace(/^(?:\+86|0086)/,'');
+ function updateSend(){const b=form.querySelector('[data-send-code]');if(!b)return;const seconds=Math.max(0,Math.ceil((until-Date.now())/1000));b.disabled=busy||seconds>0;b.textContent=seconds?seconds+'s 后重发':'获取验证码';if(!seconds&&timer){clearInterval(timer);timer=null;}}
+ function draw(){
+  if(timer){clearInterval(timer);timer=null;}
+  title.textContent=registering?'注册账号':'账号密码登录';subtitle.textContent=registering?'验证手机号并设置密码，完成注册。':'欢迎回来，登录继续你的商品创作。';
+  form.innerHTML=(registering?'<label>手机号<input type="tel" name="phone" autocomplete="tel-national" maxlength="20" required placeholder="请输入手机号"></label><label>短信验证码<span class="auth-code-row"><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="6 位验证码"><button type="button" data-send-code>获取验证码</button></span></label><label>设置密码<span class="auth-password"><input name="password" type="password" minlength="8" maxlength="12" autocomplete="new-password" required placeholder="设置 8–12 位密码"><button type="button" data-password aria-label="显示密码">显示</button></span></label><label>确认密码<input name="confirm" type="password" minlength="8" maxlength="12" autocomplete="new-password" required placeholder="再次输入密码"></label>':fields(false))+'<div class="auth-options"><label><input name="remember" type="checkbox">7 天内保持登录</label></div><p class="auth-code-status" role="status" aria-live="polite"></p><p class="auth-error" role="alert" aria-live="polite"></p><button class="auth-submit" type="submit">'+(registering?'注册并登录':'登录')+' <span aria-hidden="true">↗</span></button>'+(registering?'<p class="auth-hint">手机号将作为登录账号，新账号初始积分为 0。</p>':'');
+  if(!registering)form.elements.username.placeholder='请输入已注册手机号';
+  footer.innerHTML=registering?'已有账号？<button type="button" data-auth-toggle>返回登录</button>':'还没有账号？<button type="button" data-auth-toggle>注册账号</button>';
+  footer.querySelector('button').onclick=()=>{if(busy)return;registering=!registering;draw();};bindPassword(form);updateSend();
+  if(registering){if(until>Date.now())timer=setInterval(updateSend,500);form.querySelector('[data-send-code]').onclick=async()=>{
+   const value=phone(form.elements.phone.value),error=form.querySelector('[role=alert]'),status=form.querySelector('[role=status]');error.textContent='';status.textContent='';
+   if(!/^1[3-9]\d{9}$/.test(value)){error.textContent='请输入有效的中国大陆手机号。';return;}
+   busy=true;updateSend();form.querySelector('[data-send-code]').textContent='正在发送…';footer.querySelector('button').disabled=true;form.elements.phone.readOnly=true;
+   try{const result=await request('code/send',{contact:value,purpose:'register'});sentPhone=value;until=Date.now()+result.retryAfter*1000;status.textContent='短信验证码已发送，5 分钟内有效。';timer=setInterval(updateSend,500);form.elements.code.focus();}catch(e){error.textContent=e.message;}finally{busy=false;form.elements.phone.readOnly=false;footer.querySelector('button').disabled=false;updateSend();}
+  };}
+ }
+ draw();return new Promise(resolve=>{form.onsubmit=async e=>{
+  e.preventDefault();if(busy)return;const values=Object.fromEntries(new FormData(form)),error=form.querySelector('[role=alert]'),button=form.querySelector('[type=submit]');error.textContent='';
+  if(registering&&values.password!==values.confirm){error.textContent='两次输入的密码不一致。';return;}
+  if(registering&&(!/^1[3-9]\d{9}$/.test(phone(values.phone))||phone(values.phone)!==sentPhone)){error.textContent='请先为当前手机号获取短信验证码。';return;}
+  busy=true;button.disabled=true;button.textContent=registering?'正在注册…':'正在登录…';footer.querySelector('button').disabled=true;updateSend();
+  try{account=(await request(registering?'register':'login',{...values,phone:registering?phone(values.phone):undefined,remember:form.elements.remember.checked})).user;if(timer)clearInterval(timer);document.title='Shelfie · 让商品被看见';if(account.role==='admin'&&account.adminRole&&account.adminRole!=='super'){location.assign(account.adminEntry);return;}resolve();}
+  catch(e){error.textContent=e.message;busy=false;button.disabled=false;button.textContent=registering?'注册并登录 ↗':'登录 ↗';footer.querySelector('button').disabled=false;updateSend();}
+ };});
+}
+
 export function connectAccount(){
   globalThis.ShelfieServices?.update({account:{name:account.name,avatarUrl:account.avatarUrl||'',avatarFrame:account.avatarFrame||0}});
   connectManagement(account);

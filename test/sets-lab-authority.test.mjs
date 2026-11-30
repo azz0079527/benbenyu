@@ -9,7 +9,7 @@ import {openStore} from '../lib/store.mjs';
 import {createManagement} from '../lib/management.mjs';
 import {createSetsLab,labGate,labExecution} from '../lib/sets-lab.mjs';
 import {compileImageExecution} from '../lib/image-execution.mjs';
-import {numberLiterals,strategyResearch,strategyFactIssue,labCopy,confirmRecognizedParameters} from '../lib/sets-lab-authority.mjs';
+import {numberLiterals,measurementLiterals,strategyResearch,strategyFactIssue,labCopy} from '../lib/sets-lab-authority.mjs';
 import {parseCommerceDiscovery,researchKey} from '../lib/web-research.mjs';
 const report=[];
 async function harness(){
@@ -19,18 +19,18 @@ async function harness(){
  const store=management.store;management.ledger('fixture-user','adjust',100,0,'fixture');
  raw.put('billingSettings',{id:'prices',values:{text_plan:3,text_help:2}});
  raw.put('assets',{id:'product',contentHash:'real-product-hash'});raw.put('assets',{id:'spec',contentHash:'parameter-hash'});
- let calls=0,failCards=false,failWrite=false,failSettle=false,researchResult=null,contaminatedStrategy='',contaminatedCopy='';
+ let onAnalyze=()=>{},calls=0,failCards=false,failWrite=false,failSettle=false,researchResult=null,contaminatedStrategy='',contaminatedCopy='';
  const realPut=store.put;store.put=(k,v)=>{if(failWrite&&v.planningSteps?.strategy)throw Error('夹具写盘失败');return realPut(k,v);};
  const realSettle=management.settle;management.settle=(id,success)=>{if(success&&failSettle)throw Error('夹具结算失败');return realSettle(id,success);};
  const lab=createSetsLab({store,config,cfg:()=>({textModel:'fixture-text',baseUrl:'fixture-no-network'}),management,context,
-  rawTextPlan:async(_cfg,prompt)=>{calls++;if(prompt.startsWith('按顺序')){if(contaminatedCopy)return {globalVisualDirection:'自然干净',cards:[{description:'杯身外形',lockedCopy:{headline:contaminatedCopy,sellingLine:'',paramText:''}},{description:'细节',lockedCopy:{headline:'外形',sellingLine:'',paramText:''}}]};if(failCards)throw Error('夹具后续失败');return {globalVisualDirection:'自然干净',cards:[{description:'杯身外形',lockedCopy:{headline:'透明肌理',sellingLine:'',paramText:''}},{description:'无数值规格说明',lockedCopy:{headline:'规格说明',sellingLine:'',paramText:''}}]};}if(prompt.startsWith('你是一名'))return {product:'肌理杯',sellingPoints:'通透肌理',audience:'餐桌搭配人群',scenarios:'餐桌使用',specs:'容量470ml',reviewNotes:'',temperatureRecommendations:[{name:'0-80度',reason:'市场常见候选'},{name:'0-60度',reason:'市场常见候选'},{name:'0-100度',reason:'市场常见候选'}]};return {direction:contaminatedStrategy||'自然干净',journey:'认识商品',materials:'商品图'};},
+  rawTextPlan:async(_cfg,prompt)=>{calls++;if(prompt.startsWith('按顺序')){if(contaminatedCopy)return {globalVisualDirection:'自然干净',cards:[{description:'杯身外形',lockedCopy:{headline:contaminatedCopy,sellingLine:'',paramText:''}},{description:'细节',lockedCopy:{headline:'外形',sellingLine:'',paramText:''}}]};if(failCards)throw Error('夹具后续失败');return {globalVisualDirection:'自然干净',cards:[{description:'杯身外形',lockedCopy:{headline:'透明肌理',sellingLine:'',paramText:''}},{description:'无数值规格说明',lockedCopy:{headline:'规格说明',sellingLine:'',paramText:'尺寸为手工测量，以实物为准'}}]};}if(prompt.startsWith('你是一名')){onAnalyze();return {product:'肌理杯',sellingPoints:'通透肌理',audience:'餐桌搭配人群',scenarios:'餐桌使用',specs:'容量470ml',reviewNotes:'',temperatureRecommendations:[{name:'0-80度',reason:'市场常见候选'},{name:'0-60度',reason:'市场常见候选'},{name:'0-100度',reason:'市场常见候选'}]};}return {direction:contaminatedStrategy||'自然干净',journey:'认识商品',materials:'商品图'};},
   find:(k,id)=>{const v=store.get(k,id);if(!v)throw Object.assign(Error('不存在'),{status:404});return v;},body:async req=>{let s='';for await(const b of req)s+=b;return JSON.parse(s||'{}');},json:(res,status,v)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(v));},
   work:()=>{throw Error('禁止入队生图');},requireLive:()=>{throw Error('禁止真实调用');},research:async()=>researchResult||({status:'failed',checkedAt:new Date().toISOString(),sources:[]})});
  const server=http.createServer((req,res)=>context.run({req,textReservations:[]},async()=>{req.actor={id:'fixture-user'};try{if(!await lab.handle(req,res,new URL(req.url,'http://localhost').pathname))throw Error('未匹配');}catch(e){res.writeHead(e.status||500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:e.message}));}}));
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const base=`http://127.0.0.1:${server.address().port}`;
  async function call(p,method='GET',data){const r=await fetch(base+p,{method,headers:{'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});return {status:r.status,body:await r.json()};}
- return {dir,raw,store,lab,management,call,get calls(){return calls;},set researchResult(v){researchResult=v;},set contaminatedStrategy(v){contaminatedStrategy=v;},set contaminatedCopy(v){contaminatedCopy=v;},set failCards(v){failCards=v;},set failWrite(v){failWrite=v;},set failSettle(v){failSettle=v;},close:async()=>{await new Promise(r=>server.close(r));raw.close();}};
+ return {dir,raw,store,lab,management,call,get calls(){return calls;},set onAnalyze(fn){onAnalyze=fn;},set researchResult(v){researchResult=v;},set contaminatedStrategy(v){contaminatedStrategy=v;},set contaminatedCopy(v){contaminatedCopy=v;},set failCards(v){failCards=v;},set failWrite(v){failWrite=v;},set failSettle(v){failSettle=v;},close:async()=>{await new Promise(r=>server.close(r));raw.close();}};
 }
 function sample(h){
  const p=h.lab.normalize({product:'带把手透明肌理杯',assetIds:['product','spec'],assetPurposes:{product:'product',spec:'spec'},setsConfirmation:'无色透明，有把手。\n容量470ml\n高度119±1mm',market:'中国大陆',platform:'抖音电商',language:'简体中文',researchEnabled:false,mode:'live',freeTypes:[{typeId:'poster',count:1},{typeId:'specs',count:1}],cards:[
@@ -105,22 +105,19 @@ for(const failure of ['failWrite','failSettle'])test(failure+' 回滚，不留�
 test('未上传参数图时帮写不扩大确认事实，五项简报保留',async()=>{
  const h=await harness();try{const p=h.lab.normalize({setsConfirmation:'无色透明，有把手。'});h.store.put('projects',p);const r=await h.call('/api/sets-lab/projects/'+p.id+'/analyze','POST',{});assert.equal(r.status,200);assert.equal(r.body.setsConfirmation,p.setsConfirmation);assert.doesNotMatch(r.body.brief,/图片清晰可读参数（待确认/);assert.match(r.body.brief,/建议：餐桌搭配人群/);assert.match(r.body.brief,/建议：餐桌使用/);}finally{await h.close();}
 });
-test('参数图识别后后端直接确认，策略和锁定执行使用同一事实，无需客户端二次PUT',async()=>{
+test('参数图识别不写确认栏，显式保存前不得用于锁定，保存后可用',async()=>{
  const h=await harness();try{
  const p=h.lab.normalize({assetIds:['product','spec'],assetPurposes:{product:'product',spec:'spec'},setsConfirmation:'无色透明',material:'钠钙玻璃',temperatureRange:'0-80度',researchEnabled:false,freeTypes:[{typeId:'poster',count:1}]});h.store.put('projects',p);
  const r=await h.call('/api/sets-lab/projects/'+p.id+'/analyze','POST',{});assert.equal(r.status,200);
- const saved=h.store.get('projects',p.id);assert.match(saved.setsConfirmation,/容量470ml/);assert.match(saved.setsConfirmation,/无色透明/);assert.equal(saved.material,'钠钙玻璃');assert.equal(saved.temperatureRange,'0-80度');assert.doesNotMatch(saved.brief,/参数图待确认/);
- assert.equal(strategyFactIssue({direction:'已确认容量470ml，材质钠钙玻璃，温度0-80度'},saved),'');
- const card={copyLocked:true,description:'展示容量470ml',lockedCopy:{headline:'容量470ml',sellingLine:'',paramText:''}};assert.doesNotThrow(()=>labExecution(saved,card));
+ const saved=h.store.get('projects',p.id);assert.doesNotMatch(saved.setsConfirmation,/容量470ml/);assert.match(saved.setsConfirmation,/无色透明/);assert.equal(saved.material,'钠钙玻璃');assert.equal(saved.temperatureRange,'0-80度');assert.doesNotMatch(saved.brief,/参数图待确认/);
+ assert.equal(strategyFactIssue({direction:'已确认容量470ml，材质钠钙玻璃，温度0-80度'},saved).hit,'470ml');
+ const card={copyLocked:true,description:'展示容量470ml',lockedCopy:{headline:'容量470ml',sellingLine:'',paramText:''}};assert.throws(()=>labExecution(saved,card),e=>e.status===400);
+ const confirmed=await h.call('/api/sets-lab/projects/'+p.id,'PUT',{...saved,setsConfirmation:saved.setsConfirmation+'\n容量470ml'});assert.equal(confirmed.status,200);assert.doesNotThrow(()=>labExecution(confirmed.body,card));
  assert.throws(()=>labCopy({...card,lockedCopy:{headline:'容量500ml',sellingLine:'',paramText:''}},saved),/未确认/);
  assert.equal(saved.cards.length,0);assert.equal(h.store.list('batches').length,0);
  }finally{await h.close();}
 });
-test('只有参数图识别结果可合并，推荐、不可读、冲突不自动确认，公差与单位不变',()=>{
- const p={assetIds:['spec'],assetPurposes:{spec:'spec'},setsConfirmation:'确认'};
- assert.equal(confirmRecognizedParameters(p,'口径：132±1mm\n重量：440±26g\n建议容量：500ml\n高度：不清晰\n温度：来源冲突\n未提供'),'确认\n口径：132±1mm\n重量：440±26g');
- assert.equal(confirmRecognizedParameters({...p,assetPurposes:{spec:'product'}},'容量：500ml'),'确认');
-});
+
 test.after(async()=>{const dir=process.env.LAB_CHECK_REPORT_DIR;if(dir){await mkdir(dir,{recursive:true});await writeFile(path.join(dir,'五项接口检查.json'),JSON.stringify({checkedAt:new Date().toISOString(),source:'D:/电商/APP/chatGPT/shiguang-studio',method:'真实模块路由+临时SQLite+本地HTTP；模型输出与成功图片均为夹具，不调用模型或图片服务',records:report},null,2));}});
 
  test('公开案例含未确认材质/容量/性能：策划、保存、锁定与编译夹具隔离',async()=>{
@@ -238,11 +235,37 @@ test('策略宣称不再单独拦截，也不会因此写入确认事实',async(
  }finally{await h.close();}
 });
 
-test('有意保持锁定400和生图409的宣称规则，否定写法也仍拦截',()=>{
+test('肯定宣称仍锁定400/执行409，禁止片段通过且不掩盖肯定宣称',()=>{
  const p={kind:'setsLab',language:'简体中文',setsConfirmation:'确认',material:'钠钙玻璃',temperatureRange:'0-80度'};
- for(const text of ['防爆','不写防爆']){
+ for(const text of ['防爆','已确认防爆','已确认防爆，不写保温等未证实内容']){
   const c={typeId:'poster',copyLocked:true,description:'只展示杯子',lockedCopy:{headline:text,sellingLine:'',paramText:''}};
   assert.throws(()=>compileImageExecution(p,c),e=>e.status===400&&/未确认/.test(e.message));
   assert.throws(()=>compileImageExecution(p,{...c,description:text,lockedCopy:{headline:'杯子',sellingLine:'',paramText:''}}),e=>e.status===409&&/未确认/.test(e.message));
  }
+});
+
+test('锁定和执行识别禁止语境，数字校验不变',()=>{
+ const p={kind:'setsLab',language:'简体中文',setsConfirmation:'确认',material:'钠钙玻璃'};
+ for(const text of ['不写防爆','勿写防爆','禁止写防爆','禁止宣称耐高温、无铅','可标注已确认材质钠钙玻璃，不写水晶、防爆、保温、提升气泡或提升口感等未证实内容。','不写lead-free']){
+ const c={typeId:'poster',copyLocked:true,description:'展示杯子',lockedCopy:{headline:text,sellingLine:'',paramText:''}};
+ assert.doesNotThrow(()=>compileImageExecution(p,c));assert.doesNotThrow(()=>compileImageExecution({...p,style:text},c));
+ }
+ assert.throws(()=>labCopy({lockedCopy:{headline:'不写500ml',sellingLine:'',paramText:''}},p),e=>e.status===400);
+});
+
+test('分析保留用户商品名；进行中修改资料时拒绝回写，不覆盖新输入',async()=>{
+ const h=await harness();try{
+ const p=h.lab.normalize({product:'用户商品名',brief:'原始资料',assetIds:['product','spec'],assetPurposes:{product:'product',spec:'spec'},setsConfirmation:'确认',material:'钠钙玻璃'});h.store.put('projects',p);
+ let r=await h.call('/api/sets-lab/projects/'+p.id+'/analyze','POST',{});assert.equal(r.status,200);assert.equal(r.body.product,p.product);assert.equal(r.body.setsConfirmation,'确认');
+ const q=h.lab.normalize({...p,id:undefined,product:'另一个用户商品名'});h.store.put('projects',q);h.onAnalyze=()=>h.store.put('projects',{...h.store.get('projects',q.id),product:'更新的用户名称',brief:'刚输入的新简介'});
+ r=await h.call('/api/sets-lab/projects/'+q.id+'/analyze','POST',{});assert.equal(r.status,409);const saved=h.store.get('projects',q.id);assert.equal(saved.product,'更新的用户名称');assert.equal(saved.brief,'刚输入的新简介');assert.equal(saved.setsConfirmation,'确认');
+ }finally{await h.close();}
+});
+test('构图计量提取完整保留范围公差及度，不将场景数量当计量',()=>{
+ assert.deepEqual(measurementLiterals('1. 桌上放1支蜡烛，温度0-80度，高度119±1mm，容量470ml，重量470g'),['0-80度','119±1mm','470ml','470g']);
+ const p={kind:'setsLab',setsConfirmation:'高度119±1mm；容量470ml',temperatureRange:'0-80度'};
+ const card={copyLocked:true,lockedCopy:{headline:'杯子',sellingLine:'',paramText:''},description:'展示高度119±1mm，温度0-80度'};
+ assert.doesNotThrow(()=>compileImageExecution(p,card));
+ for(const description of ['展示高度119mm','重量470g','温度0-80℃'])assert.throws(()=>compileImageExecution(p,{...card,description}),e=>e.status===409);
+ assert.throws(()=>labCopy({...card,typeId:'specs'},p),e=>e.status===400&&/手工测量/.test(e.message));
 });

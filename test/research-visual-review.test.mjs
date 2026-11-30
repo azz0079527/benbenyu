@@ -39,3 +39,12 @@ test('estimate separates future audits from current planning and honors switch',
  const e=estimatePlan(p,settings,[{mime:'image/png'}],quote);assert.equal(e.visualReviewCalls,4);assert.equal(e.visualReviewCost,20);assert.equal(e.immediate,e.textCost);assert.equal(e.total,e.textCost+e.imageCost+20);
  assert.equal(estimatePlan({...p,visualReviewEnabled:false},settings,[{mime:'image/png'}],quote).visualReviewCalls,0);
 });
+
+test('structural review asks for visible evidence and advisory revision, without new automatic gates',()=>{
+ const prompt=visualReviewPrompt({kind:'sets',language:'简体中文'},{task:{prompt:'香烟架在烟槽上'}});
+ for(const requirement of ['商品还原（fidelity）','构图与使用关系（composition）','对应项记concern','明确出现烟身弯曲、滤嘴扭曲或粗细不一致时判needs_revision','看不清则对应项标uncertain','不编精确测量','不构成自动验收、确认或重做授权','不自动退款，不改判接口失败'])assert.ok(prompt.includes(requirement));
+ // Keep the existing report schema and normalization: no keyword gate or new status.
+ const out=report();out.dimensions[0].status='concern';
+ const before=structuredClone(out);assert.equal(normalizeVisualReview(out).verdict,'needs_revision');assert.deepEqual(out,before);
+ assert.equal(normalizeVisualReview(report()).verdict,'acceptable');
+});

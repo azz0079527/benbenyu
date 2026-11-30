@@ -14,6 +14,8 @@ test('重置企划离开和服务重启后仍保留，普通未提交草稿仍�
  try{
   await start();let p=await api('/api/projects','POST',{kind:'aplus',product:'',brief:'',style:'',assetIds:[],cards:[]});
   p=await api('/api/projects/'+p.id,'PUT',{...p,workspaceReset:true});assert.equal(p.workspaceReset,true);
+  const unchanged=await api('/api/projects/'+p.id+'/refresh-completed-sets','POST',{});assert.equal(unchanged.id,p.id);
+  const sets=await api('/api/projects','POST',{kind:'sets',product:'未完成商品',assetIds:[]});const retained=await api('/api/projects/'+sets.id+'/refresh-completed-sets','POST',{});assert.equal(retained.id,sets.id);assert.equal(retained.product,'未完成商品');
   await api('/api/projects/'+p.id+'/leave','POST',{});
   assert.ok(!(await api('/api/projects/'+p.id)).workspaceClosed);
   const normal=await api('/api/projects','POST',{kind:'aplus'});await api('/api/projects/'+normal.id+'/leave','POST',{});assert.equal((await api('/api/projects/'+normal.id)).workspaceClosed,true);

@@ -10,3 +10,17 @@ test('rollback uses the original five-field rules without new recognition protoc
  const result=formatProductBrief(out,'','',p,{legacy:true});
  assert.match(result.brief,/容量：500ml/);assert.equal(result.materialRecommendations.length,1);assert.equal(result.productUnderstanding,undefined);
 });
+
+test('套图帮写依据当前平台输出单独的风格建议，参数与核对提醒保持独立',()=>{
+ const p={kind:'sets',market:'中国大陆',platform:'抖音电商',language:'简体中文',brief:'容量：500ml\n\n6. 目标平台及平台风格\n旧平台分析'};
+ const prompt=productBriefPrompt(p);
+ assert.match(prompt,/销售平台：抖音电商/);
+ assert.match(prompt,/platformStyle/);
+ assert.doesNotMatch(prompt,/旧平台分析/);
+ const out={product:'玻璃杯',sellingPoints:'纹理清楚',audience:'注重餐桌搭配的人群',scenarios:'朋友聚餐',specs:'容量：500ml',reviewNotes:'重量看不清',platformStyle:'语气口语化，先展示纹理在餐桌自然光下的效果。'};
+ const result=formatProductBrief(out,'','',p,{legacy:true});
+ assert.match(result.brief,/6\. 目标平台及平台风格\n目标平台为抖音电商，目标市场为中国大陆。语气口语化/);
+ assert.equal(result.specs,'容量：500ml');
+ assert.equal(result.reviewNotes,'重量看不清');
+ assert.doesNotMatch(formatProductBrief(out,'','',{...p,kind:'aplus'},{legacy:true}).brief,/目标平台及平台风格/);
+});

@@ -59,6 +59,7 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
+    "sharp": "^0.34.5",
     "undici": "7.30.2"
   }
 }

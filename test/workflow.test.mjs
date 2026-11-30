@@ -2,6 +2,7 @@ import { authenticatedFetch as fetch } from './helpers/authenticated-fetch.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -11,8 +12,9 @@ const root=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 test('本地商品企划完整流程、重启持久化及模型费用锁',async t=>{
   const dir=await mkdtemp(path.join(tmpdir(),'shiguang-test-'));
   let child,base;
+  const storageKey=randomBytes(32).toString('base64');
   async function start(){
-    child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:'0',STUDIO_DATA_DIR:dir,ALLOW_MODEL_REQUESTS:'0',AI_BASE_URL:'',AI_API_KEY:'',AI_TEXT_MODEL:'',AI_IMAGE_MODEL:'',AI_IMAGE_BASE_URL:'',AI_IMAGE_API_KEY:''},stdio:['ignore','pipe','pipe'],windowsHide:true});
+    child=spawn(process.execPath,['server.mjs'],{cwd:root,env:{...process.env,PORT:'0',STUDIO_DATA_DIR:dir,STUDIO_STORAGE_KEY:storageKey,ALLOW_MODEL_REQUESTS:'0',AI_BASE_URL:'',AI_API_KEY:'',AI_TEXT_MODEL:'',AI_IMAGE_MODEL:'',AI_IMAGE_BASE_URL:'',AI_IMAGE_API_KEY:''},stdio:['ignore','pipe','pipe'],windowsHide:true});
     await new Promise((resolve,reject)=>{let log='';const timer=setTimeout(()=>reject(new Error('服务启动超时')),10000);child.stdout.on('data',chunk=>{log+=chunk;const m=log.match(/http:\/\/127\.0\.0\.1:(\d+)/);if(m){base=m[0];clearTimeout(timer);resolve();}});child.on('error',reject);child.on('exit',code=>{clearTimeout(timer);if(code)reject(new Error('服务退出 '+code));});});
   }
   async function stop(){if(child&&child.exitCode===null){const done=new Promise(r=>child.once('exit',r));child.kill();await done;}}
