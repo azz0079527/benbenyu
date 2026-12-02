@@ -1,3 +1,4 @@
+import {strategyPlanningPrompt,normalizeCreativeStrategy} from './lib/creative-strategy.mjs';
 import {API_TOOLS,toolSettings,toolForPath,saveToolModels,toolReport} from './lib/tool-models.mjs';
 import {taskFailure} from './lib/task-failure.mjs';
 import {validateSetsProductImages} from './lib/sets-product-images.mjs';
@@ -126,7 +127,7 @@ async function checkSetsProductImages(project,previous,req){
   await validateSetsProductImages(project,previous,id=>find('assets',id),async(prompt,assets)=>{
     const settings=cfg('help');
     if(!publicSettings(settings).textReady)fail(428,'文本识图服务未就绪，暂不能校验多张商品图。');
-    return management.costs.run({userId:req.actor.id,feature:'text_help',tool:settings.apiTool,model:settings.textModel,resolution:'text',reference:req.requestId},()=>rawTextPlan(settings,prompt,assets));
+    return management.costs.run({userId:req.actor.id,feature:'text_help',tool:settings.apiTool,module:project.kind,projectId:project.id,model:settings.textModel,resolution:'text',reference:req.requestId},()=>rawTextPlan(settings,prompt,assets));
   });
 }
 function validateDraft(b,previous={}){
@@ -231,12 +232,12 @@ async function runCommerceResearch(project,{force=false,textCall=textPlan}={}){
  if(result.status!=='collected')return result;
  const sources=[],assets=[];await mkdir(path.join(DATA,'research'),{recursive:true});
  try{
-  if(!publicSettings(cfg()).textReady)throw Error('需要支持图片输入的文本模型，才能分析电商商品案例');
+  if(!publicSettings(cfg('research')).textReady)throw Error('需要支持图片输入的文本模型，才能分析电商商品案例');
   for(const source of result.sources){const {_imageBytes,...meta}=source;const ext=source.mime==='image/png'?'.png':source.mime==='image/webp'?'.webp':'.jpg',imageFile=id()+ext,diskPath=path.join(DATA,'research',imageFile);await writeFile(diskPath,_imageBytes,{flag:'wx'});sources.push({...meta,imageFile});assets.push({mime:source.mime,diskPath});}
-  const analyzed=normalizeCommerceAnalysis(await textCall(cfg(),commerceAnalysisPrompt(project,sources),assets),sources);
+  const analyzed=normalizeCommerceAnalysis(await textCall(cfg('research'),commerceAnalysisPrompt(project,sources),assets),sources);
   const relevant=analyzed.filter(s=>s.analysis.relevant);
   if(!relevant.length)return {...result,status:'failed',sources:analyzed,error:'已读取候选图片，但没有与当前商品匹配的案例，本轮不采用'};
-  return {...result,status:'succeeded',sources:relevant,analyzedAt:now(),analysisModel:cfg().textModel};
+  return {...result,status:'succeeded',sources:relevant,analyzedAt:now(),analysisModel:cfg('research').textModel};
  }catch(error){return {...result,status:'failed',sources,error:text(error.message,300)};}
 }
 
@@ -635,7 +636,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         if(store.list('jobs').some(j=>j.projectId===project.id&&j.cardId===old.id&&['running','queued'].includes(j.status)))fail(409,'该图正在生成，请完成后再更新方案。');
         const card=normalizeTask(old,old.index,project,config);
         const prompt=skuRewritePrompt(project,card);
-        const out=await textPlan(cfg(),prompt,card.referenceAssetIds.map(id=>find('assets',id)));
+        const out=await textPlan(cfg('sku'),prompt,card.referenceAssetIds.map(id=>find('assets',id)));
         const rewritten=applySkuRewrite(card,out);
         if(find('projects',project.id).updatedAt!==project.updatedAt)fail(409,'更新期间方案已修改，原修改已保留，请重试。');
         return json(res,200,store.put('projects',{...project,cards:project.cards.map(c=>c.id===old.id?rewritten:c),updatedAt:now()}));
@@ -644,7 +645,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         if(project.planningStatus==='running')fail(409,'请等待策划完成。');
         if(store.list('jobs').some(j=>j.projectId===project.id&&['running','queued'].includes(j.status)))fail(409,'图片正在生成，请完成后再推荐 SKU。');
         const prompt=skuRecommendationPrompt(project);
-        const out=await textPlan(cfg(),prompt,project.assetIds.map(id=>find('assets',id)));
+        const out=await textPlan(cfg('sku'),prompt,project.assetIds.map(id=>find('assets',id)));
         const cards=applySkuRecommendation(project,out);
         if(find('projects',project.id).updatedAt!==project.updatedAt)fail(409,'推荐期间方案已修改，已保留你的修改，请重新推荐。');
         return json(res,200,store.put('projects',{...project,cards,updatedAt:now()}));
@@ -692,7 +693,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
           if(!useAI)return json(res,200,{source:'manual',brief:project.brief,style:project.style,project,message:'当前为手动资料模式，原有商品资料已保留。切换 AI 识图后可读取商品图片。'});
           if(visual&&project.kind==='sets'){
             if(project.planningStatus==='running')fail(409,'请等待策划完成。');
-            const saved=await generateVisualDirections({project,userId:req.actor.id,settings:cfg(),assets:refs,store,management,requestModel:rawTextPlan});
+            const saved=await generateVisualDirections({project,userId:req.actor.id,settings:cfg('visual'),assets:refs,store,management,requestModel:rawTextPlan});
             return json(res,200,{source:'ai',project:saved});
           }
           const analysisStartedAt=now(),analysisStart=performance.now();
@@ -708,7 +709,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
             }
           };
           let out;
-          try{out=visual?formatStyleDirections(await textPlan(cfg(),visualStylePrompt(project),refs)):formatProductBrief(await (project.kind==='sets'?setsBriefPlan(cfg(),project,refs,{onTiming:onAnalysisTiming}):textPlan(cfg(),productBriefPrompt(project),refs)),project.material,project.temperatureRange,project,{legacy:true});}
+          try{out=visual?formatStyleDirections(await textPlan(cfg('visual'),visualStylePrompt(project),refs)):formatProductBrief(await (project.kind==='sets'?setsBriefPlan(cfg('help'),project,refs,{onTiming:onAnalysisTiming}):textPlan(cfg('help'),productBriefPrompt(project),refs)),project.material,project.temperatureRange,project,{legacy:true});}
           catch(e){const latest=find('projects',project.id);store.put('projects',{...latest,[timingKey]:{startedAt:analysisStartedAt,completedAt:now(),durationMs:Math.round(performance.now()-analysisStart),status:'failed',model:cfg().textModel,...(Object.keys(modelCalls).length?{modelCalls}:{}),error:text(e.message,500)}});throw e;}
           const analysisTiming={startedAt:analysisStartedAt,completedAt:now(),durationMs:Math.round(performance.now()-analysisStart),status:'succeeded',model:cfg().textModel,...(Object.keys(modelCalls).length?{modelCalls}:{})};
           const latest=find('projects',project.id);if(analysisInputKey(latest,{visual})!==analysisInputKey(project,{visual})){const message='识图期间商品资料已修改，原资料已保留，请重新识图。';store.put('projects',{...latest,[timingKey]:{...analysisTiming,status:'failed',error:message}});fail(409,message);}
@@ -721,7 +722,11 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         if(project.kind==='sets')project.setsCopyWorkflow=true;
         if(project.kind==='video')plan={globalVisualDirection:project.style,cards:localPlan(project)};
         else if(project.executionMode==='quick'){if(project.planningMode!=='free')fail(400,'极速出图仅限自由组合');plan=presetPlan(project,config);source='quick';}
-        else if(useAI){if(project.kind==='sets'&&project.researchEnabled!==false)project.webResearch=await setsPlanning.research(req,project,runCommerceResearch);plan=project.kind==='sets'?await setsPlanning.text(req,project,'cards',galleryPrompt(project),productAssetIds(project).map(k=>find('assets',k)),out=>structuredPlan(out,project,config,{requireStrategy:true})):structuredPlan(await textPlan(cfg(),galleryPrompt(project),project.assetIds.map(k=>find('assets',k))),project,config);source='ai';if(project.kind==='sets'&&project.explorationPending){plan=await setsPlanning.text(req,project,'exploration',explorationReviewPrompt(project,plan),productAssetIds(project).map(k=>find('assets',k)),out=>applyExplorationReview(plan,out));}}
+        else if(useAI){if(project.kind==='sets'&&project.researchEnabled!==false)project.webResearch=await setsPlanning.research(req,project,runCommerceResearch);if(project.kind==='sets'){
+ const refs=productAssetIds(project).map(k=>find('assets',k));
+ const strategy=await setsPlanning.text(req,project,'strategy','本次只生成电商套图策略文案，不生成逐图任务。商品：'+project.product+'；平台：'+project.platform+'；语种：'+project.language+'。\n'+strategyPlanningPrompt(project).replace('在同一次策划中','在本次独立策略分析中').replace('不增加图片任务或额外调用','不生成图片任务'),refs,out=>normalizeCreativeStrategy(out?.creativeStrategy,project,{required:true}));
+ plan=await setsPlanning.text(req,project,'cards',galleryPrompt({...project,preparedCreativeStrategy:strategy}),refs,out=>structuredPlan({...out,creativeStrategy:strategy},project,config,{requireStrategy:true}));
+}else plan=structuredPlan(await textPlan(cfg(),galleryPrompt(project),project.assetIds.map(k=>find('assets',k))),project,config);source='ai';if(project.kind==='sets'&&project.explorationPending){plan=await setsPlanning.text(req,project,'exploration',explorationReviewPrompt(project,plan),productAssetIds(project).map(k=>find('assets',k)),out=>applyExplorationReview(plan,out));}}
         else plan=presetPlan(project,config);
         if(source==='ai'&&project.kind==='sets'){
           const reviewPrompt=marketingReviewPrompt(project,plan);
@@ -859,6 +864,15 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         checkKeySubmission(input);
         const models=saveModel(entries,input);
         let toolModels={...(prev.toolModels||{})};
+        if(input.toolChanges!==undefined){
+          if(!Array.isArray(input.toolChanges)||input.toolChanges.some(v=>!API_TOOLS.some(t=>t.id===v.id)||typeof v.assigned!=='boolean'))fail(400,'工具变更无效。');
+          const target=models.find(m=>input.id?m.id===input.id:!entries.some(old=>old.id===m.id));
+          if(!target||target.type!=='text')fail(400,'请选择文本模型。');
+          for(const change of input.toolChanges){const value=toolModels[change.id]||{model:'',maxOutputTokens:null};
+            if(change.assigned)toolModels[change.id]={...value,model:target.model,modelId:target.id};
+            else if(value.modelId?value.modelId===target.id:value.model===target.model)toolModels[change.id]={...value,model:'',modelId:''};
+          }
+        }
         if(input.toolIds!==undefined){
           if(!Array.isArray(input.toolIds)||input.toolIds.some(id=>!API_TOOLS.some(t=>t.id===id)))fail(400,'调用工具选项无效。');
           const target=models.find(m=>input.id?m.id===input.id:!entries.some(old=>old.id===m.id));

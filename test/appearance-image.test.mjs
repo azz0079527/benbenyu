@@ -58,27 +58,49 @@ test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once
   const json=JSON.parse(body),content=json.messages[1].content,images=content.filter(c=>c.type==='image_url');
   const isSpec=content[0].text.includes('这些图片都由用户标为参数图');
   assert.equal(req.url,'/chat/completions');assert.equal(req.method,'POST');assert.equal(images.length,1);
-  assert.equal(json.model,'local-mock');assert.equal(json.stream,undefined);
+  assert.equal(json.stream,undefined);
+  assert.equal(Object.hasOwn(json,'thinking'),false);
+  assert.equal(Object.hasOwn(json,'max_completion_tokens'),false);
   const url=images[0].image_url.url,bytes=Buffer.from(url.split(',')[1],'base64');
   const meta=await sharp(bytes).metadata().catch(()=>null);
-  calls.push({isSpec,hash:hash(bytes),mime:url.split(';')[0],width:meta?.width,height:meta?.height,promptHash:hash(content[0].text)});
+  calls.push({isSpec,model:json.model,reasoningEffort:json.reasoning_effort,hasReasoningEffort:Object.hasOwn(json,'reasoning_effort'),hash:hash(bytes),mime:url.split(';')[0],width:meta?.width,height:meta?.height,promptHash:hash(content[0].text)});
   await new Promise(resolve=>setTimeout(resolve,5));
   res.writeHead(mode==='http-error'?503:200,{'Content-Type':'application/json'});res.flushHeaders();
   await new Promise(resolve=>setTimeout(resolve,8));
   res.end(mode==='http-error'?'{}':JSON.stringify({choices:[{message:{content:mode==='invalid-json'?'incomplete':JSON.stringify(isSpec?{specs:'容量：285±5mL\n高度：20±1cm',reviewNotes:''}:appearance)}}]}));active--;
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
- const cfg={textAllowed:true,baseUrl:`http://127.0.0.1:${server.address().port}`,apiKey:'local-test',textModel:'local-mock'};
+ const cfg={textAllowed:true,baseUrl:`http://127.0.0.1:${server.address().port}`,apiKey:'local-test',textModel:'doubao-seed-2-1-pro-260915'};
  const helper=management.billText((settings,p,assets,options)=>analyzeSetsBrief(settings,p,assets,textPlan,options));
  const originalPhotos=[];
  try{
   assert.equal(textPlanTimeoutMs,600000);
-  for(const [label,edge] of [['control-original',0],['first',2048],['repeat',2048],['rollback-original',0]]){
+  const switchName='STUDIO_SETS_BRIEF_MEDIUM_REASONING';
+  const originalSwitch=process.env[switchName];
+  const specSwitchName='STUDIO_SETS_BRIEF_SPEC_MEDIUM_REASONING';
+  const originalSpecSwitch=process.env[specSwitchName];
+  const specEffortName='STUDIO_SETS_BRIEF_SPEC_REASONING_EFFORT';
+  const originalSpecEffort=process.env[specEffortName];
+  try{
+  for(const [label,edge,enabled] of [['control-original',0],['first',2048,true],['repeat',2048,true],['rollback-original',0,false]]){
+   if(enabled===undefined)delete process.env[switchName];
+   else process.env[switchName]=enabled?'1':'0';
+   const specEnabled=label==='repeat';
+   process.env[specSwitchName]=specEnabled?'1':'0';
+   if(label==='first')process.env[specEffortName]='minimal';
+   else delete process.env[specEffortName];
+   const expectedSpecEffort=label==='first'?'minimal':specEnabled?'medium':undefined;
    calls=[];const marks={},started=performance.now();
    const ctx={req:{actor:{id:'u'},path:'/api/projects/p/analyze',url:'/api/projects/p/analyze',requestId:label}};
-   const result=await context.run(ctx,()=>helper(cfg,project,refs,{appearanceMaxEdge:edge,onTiming:(stage,event,details)=>{(marks[stage]??={})[event]=performance.now();if(details)Object.assign(marks[stage],details);}}));
+   const runConfig=label==='first'?{...cfg,textModel:'doubao-seed-2-1-lite-260915'}:cfg;
+   const result=await context.run(ctx,()=>helper(runConfig,project,refs,{appearanceMaxEdge:edge,onTiming:(stage,event,details)=>{(marks[stage]??={})[event]=performance.now();if(details)Object.assign(marks[stage],details);}}));
    assert.equal(calls.length,2);assert.equal(maxActive,1);assert.equal(calls[0].isSpec,false);assert.equal(calls[1].isSpec,true);
+   assert.deepEqual(calls.map(call=>call.model),[runConfig.textModel,runConfig.textModel]);
    assert.equal(calls[1].hash,hash(spec));assert.equal(calls[1].width,3200);
+   assert.equal(calls[0].hasReasoningEffort,Boolean(enabled));
+   assert.equal(calls[0].reasoningEffort,enabled?'medium':undefined);
+   assert.equal(calls[1].hasReasoningEffort,expectedSpecEffort!==undefined);
+   assert.equal(calls[1].reasoningEffort,expectedSpecEffort);
    if(edge){assert.equal(calls[0].mime,'data:image/webp');assert.equal(calls[0].width,2048);assert.equal(calls[0].height,1536);}
    else{assert.equal(calls[0].hash,hash(photo));originalPhotos.push(calls[0].hash);}
    assert.ok(marks.appearance.bodyReceivedAt>marks.appearance.headersReceivedAt);
@@ -106,8 +128,18 @@ test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once
   const corrupt=Buffer.from('not an image');await writeFile(refs[0].diskPath,corrupt);
   await analyzeSetsBrief(cfg,project,refs,textPlan);
   assert.equal(calls.length,2);assert.equal(calls[0].hash,hash(corrupt));assert.equal(calls[1].hash,hash(spec));
+  process.env[switchName]='1';
   calls=[];await textPlan(cfg,'unrelated planner',[refs[1]]);
   assert.equal(calls.length,1);assert.equal(calls[0].hash,hash(spec));
+  assert.equal(calls[0].hasReasoningEffort,false);
+  }finally{
+   if(originalSwitch===undefined)delete process.env[switchName];
+   else process.env[switchName]=originalSwitch;
+   if(originalSpecSwitch===undefined)delete process.env[specSwitchName];
+   else process.env[specSwitchName]=originalSpecSwitch;
+   if(originalSpecEffort===undefined)delete process.env[specEffortName];
+   else process.env[specEffortName]=originalSpecEffort;
+  }
  }finally{await new Promise(resolve=>server.close(resolve));raw.close();assert.equal(path.dirname(path.resolve(dir)),path.resolve(tmpdir()));await rm(dir,{recursive:true,force:true});}
 });
 

@@ -124,3 +124,9 @@ body[data-account-role=user] a[href="#settings"]{display:none}
 .provider-tool-bindings{border:1px solid #dce3ec;border-radius:8px;margin-top:18px;padding:14px}.provider-tool-bindings[hidden]{display:none}.provider-tool-bindings label{display:block;margin:10px 0}.provider-tool-bindings small{display:block;color:#7a8ba2;font-size:11px;margin:4px 0 0 22px}.provider-tool-uses{max-width:360px;line-height:1.6}
 
 .provider-list-head,.provider-model-cells{grid-template-columns:minmax(260px,1.6fr) minmax(180px,1.2fr) 140px 104px 344px}.admin-page .provider-delete{border:0;background:transparent;color:#b94d4d;padding:6px 2px;border-radius:5px}.admin-page .provider-delete:hover{background:#fff0f0;color:#a32727}
+
+.provider-list-head,.provider-model-cells{grid-template-columns:minmax(260px,1.6fr) minmax(180px,1.2fr) 140px 104px 428px}.provider-list{min-width:1230px}
+
+.admin-cost-breakdown{margin-top:8px;font-size:12px}.admin-cost-breakdown>summary{cursor:pointer;color:#315d9b;white-space:nowrap}.admin-cost-breakdown-body{min-width:280px;max-width:540px;white-space:normal;line-height:1.7;padding:12px 0}.admin-cost-breakdown-body table{width:100%;border-collapse:collapse}.admin-cost-breakdown-body th,.admin-cost-breakdown-body td{padding:6px 8px!important;text-align:left;font-size:12px}.admin-cost-breakdown-body p{margin:10px 0;overflow-wrap:anywhere}
+
+.admin-cost-record-id{margin-top:6px;font-size:12px;color:#62789c}.admin-cost-record-id summary{cursor:pointer}.admin-cost-record-id label{display:block;margin-top:8px}.admin-cost-record-id input{display:block;width:100%;min-width:0;box-sizing:border-box;margin:4px 0 8px;font-size:12px}.admin-cost-record-id [data-copy-status]{margin-left:8px}

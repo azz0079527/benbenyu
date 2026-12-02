@@ -1696,3 +1696,29 @@ select:not([multiple], [size]:not([size="1"])) option:disabled {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Keep analysis progress away from open drawer headers and close controls. */
+body:has(.plan-drawer:not([hidden])) #ai-analysis-notice {
+  top: auto;
+  bottom: max(24px, calc(env(safe-area-inset-bottom) + 16px));
+}
+
+/* Native check controls must not inherit text-field dimensions or focus shadows. */
+#app .field input:is([type="checkbox"], [type="radio"]) {
+  width: 13px;
+  height: 13px;
+  min-width: 13px;
+  min-height: 13px;
+  padding: 0;
+  margin: 0;
+  flex: 0 0 13px;
+  box-shadow: none !important;
+  accent-color: var(--color-primary);
+}
+#app .field input:is([type="checkbox"], [type="radio"]):focus {
+  outline: none;
+}
+#app .field input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
