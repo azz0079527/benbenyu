@@ -46,21 +46,28 @@ export async function renderProvider(c,{api,modal,valid,render,notice}){
  c.querySelectorAll('[data-model-reasoning]').forEach(b=>b.onclick=()=>{
   const m=list.models.find(m=>m.id===b.dataset.modelReasoning),r=m.reasoning||{supported:false,selected:'code',options:['code'],description:'支持情况待确认',codeDefaults:{}};
 
+  const usesTool=id=>m.type==='text'&&(list.tools||[]).some(t=>t.id===id&&(t.modelId?t.modelId===m.id:t.model?t.model===m.model:t.effectiveModelId===m.id));
+  const hasHelp=usesTool('help');
+  const setsStages=[...(usesTool('strategy')?[['strategy','策略文案']]:[]),...(usesTool('plan')?[['cards','逐图策划'],['marketing','营销审核']]:[])];
   const help=r.help||{appearance:'inherit',spec:'inherit',options:['inherit']};
-  const helpFields=m.type==='text'?'<fieldset class="provider-tool-bindings"><legend>AI 帮写 · 分步思考档位</legend><p class="admin-muted">商品图和参数图使用同一个绑定模型，可分别设置思考强度。分别设置后，下方档位优先于上方默认档位。</p>'+[['appearance','商品图分析档位'],['spec','参数图识别档位']].map(([key,label])=>'<label>'+label+'<select name="help_'+key+'">'+help.options.map(v=>'<option value="'+v+'" '+(help[key]===v?'selected':'')+'>'+esc(reasoningNames[v]||v)+'</option>').join('')+'</select></label>').join('')+'<p data-help-effective role="status" aria-live="polite"></p></fieldset>':'';
-  const dialog=modal('模型思考档位','<p><strong>'+esc(m.model)+'</strong></p><p class="admin-muted">'+esc(r.description)+'</p><label>其他调用的默认档位<select name="reasoningEffort">'+r.options.map(v=>'<option value="'+v+'" '+(r.selected===v?'selected':'')+'>'+esc(reasoningNames[v]||v)+'</option>').join('')+'</select></label><p class="admin-muted">此默认值用于该模型的其他调用。AI 帮写仅在下方选择“使用上方默认档位”时沿用它。</p>'+helpFields+'<p class="admin-muted">保存仅影响这条模型配置的后续调用；不同 API 独立保存。较高档位可能增加响应时间和 Token 消耗，保存本身不发起调用。</p>',v=>api('/api/settings/models',{id:m.id,reasoningEffort:v.reasoningEffort,...(m.type==='text'?{helpReasoning:{appearance:v.help_appearance,spec:v.help_spec}}:{})}));
-  if(m.type==='text'){
+  const helpFields=hasHelp?'<fieldset class="provider-tool-bindings"><legend>AI 帮写 · 分步思考档位</legend><p class="admin-muted">商品图和参数图使用同一个绑定模型，可分别设置思考强度。分别设置后，下方档位优先于上方默认档位。</p>'+[['appearance','商品图分析档位'],['spec','参数图识别档位']].map(([key,label])=>'<label>'+label+'<select name="help_'+key+'">'+help.options.map(v=>'<option value="'+v+'" '+(help[key]===v?'selected':'')+'>'+esc(reasoningNames[v]||v)+'</option>').join('')+'</select></label>').join('')+'<p data-help-effective role="status" aria-live="polite"></p></fieldset>':'';
+  const sets=r.sets||{strategy:'inherit',cards:'inherit',marketing:'inherit',options:['inherit']};
+  const setsFields=setsStages.length?'<fieldset class="provider-tool-bindings"><legend>电商套图 · 分步思考档位</legend><p class="admin-muted">仅作用于当前模型配置。策略文案读取策略绑定模型；逐图策划与营销审核读取逐图绑定模型。未使用本模型的阶段不受此处设置影响。</p>'+setsStages.map(([key,label])=>'<label>'+label+'档位<select name="sets_'+key+'">'+sets.options.map(v=>'<option value="'+v+'" '+(sets[key]===v?'selected':'')+'>'+esc(reasoningNames[v]||v)+'</option>').join('')+'</select></label>').join('')+'<p data-sets-effective role="status" aria-live="polite"></p></fieldset>':'';
+  const dialog=modal('模型思考档位','<p><strong>'+esc(m.model)+'</strong></p><p class="admin-muted">'+esc(r.description)+'</p><label>模型默认档位<select name="reasoningEffort">'+r.options.map(v=>'<option value="'+v+'" '+(r.selected===v?'selected':'')+'>'+esc(reasoningNames[v]||v)+'</option>').join('')+'</select></label><p class="admin-muted">下方各步骤选择“使用上方默认档位”时沿用此值；独立选择的档位优先。其他调用也使用此默认值。</p>'+helpFields+setsFields+'<p class="admin-muted">保存仅影响这条模型配置的后续调用；不同 API 独立保存。较高档位可能增加响应时间和 Token 消耗，保存本身不发起调用。</p>',v=>api('/api/settings/models',{id:m.id,reasoningEffort:v.reasoningEffort,...(hasHelp?{helpReasoning:{appearance:v.help_appearance,spec:v.help_spec}}:{}),...(setsStages.length?{setsReasoning:Object.fromEntries(setsStages.map(([key])=>[key,v['sets_'+key]]))}:{})}));
+  if(hasHelp||setsStages.length){
    const summary=dialog.querySelector('[data-help-effective]');
    const refresh=()=>{
     const base=dialog.querySelector('[name=reasoningEffort]').value;
-    const effective=stage=>{
-     const selected=dialog.querySelector('[name=help_'+stage+']').value;
+    const effective=(stage,prefix='help')=>{
+     const selected=dialog.querySelector('[name='+prefix+'_'+stage+']').value;
      const value=selected==='inherit'?base:selected;
      if(value!=='code')return reasoningNames[value]||value;
      const fallback=r.codeDefaults?.[stage]||'provider';
      return '按代码：'+(reasoningNames[fallback]||fallback);
     };
-    summary.textContent='保存后 AI 帮写将使用：商品图分析 · '+effective('appearance')+'；参数图识别 · '+effective('spec')+'。';
+    if(summary)summary.textContent='保存后 AI 帮写将使用：商品图分析 · '+effective('appearance')+'；参数图识别 · '+effective('spec')+'。';
+    const setsSummary=dialog.querySelector('[data-sets-effective]');
+    if(setsSummary)setsSummary.textContent='保存后，使用本模型的套图阶段将采用：'+setsStages.map(([key,label])=>label+' · '+effective(key,'sets')).join('；')+'。';
    };
    dialog.querySelectorAll('select').forEach(select=>select.addEventListener('change',refresh));
    refresh();

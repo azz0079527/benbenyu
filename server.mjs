@@ -608,7 +608,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         if(store.list('jobs').some(j=>j.projectId===project.id&&j.cardId===b.cardId&&['running','queued'].includes(j.status)))fail(409,'该图正在生成，请完成后再优化。');
         if(project.researchEnabled!==false)project.webResearch=await setsPlanning.research(req,project,runCommerceResearch);
         const prompt=marketingReviewPrompt(project,project,{cardId:b.cardId,improve:true});
-        const out=await textPlan(cfg(),prompt,marketingAssets(project,project,b.cardId).map(k=>find('assets',k)));
+        const out=await textPlan(cfg('plan'),prompt,marketingAssets(project,project,b.cardId).map(k=>find('assets',k)),6,{stage:'marketing'});
         const reviewed=applyMarketingReview(project,out,{cardId:b.cardId,project});
         if(find('projects',project.id).updatedAt!==project.updatedAt)fail(409,'检查期间方案已修改，已保留你的修改，请重新检查。');
         return json(res,200,store.put('projects',{...reviewed,planningSteps:find('projects',project.id).planningSteps,updatedAt:now()}));
