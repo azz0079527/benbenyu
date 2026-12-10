@@ -3,11 +3,11 @@ import {renderMembershipAdmin} from '/memberships-admin.js';
 import {requireLogin} from '/auth.js';
 import {renderPricing} from '/management.js?v=model-matrix-20261112';
 import {openShop} from '/shop.js';
-import {renderCosts} from '/costs.js';
+import {renderCosts,numberedPagination} from '/costs.js';
 await requireLogin();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=n=>Number(n||0).toLocaleString('zh-CN'),money=n=>'¥'+(Number(n||0)/100).toFixed(2),date=s=>s?new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'—';
-async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const v=await r.json();if(!r.ok)throw Error(v.error||'请求失败');return v;}
+async function api(path,body,signal){const r=await fetch(path,{signal,method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const v=await r.json();if(!r.ok)throw Error(v.error||'请求失败');return v;}
 const account=(await api('/api/auth/session')).user;
 document.title='Shelfie · 运营后台';
 const root=document.querySelector('#app');root.className='';
@@ -17,6 +17,16 @@ function start(){
  const permission=key=>(account.permissions||[]).includes(({membershipPlans:'packages',memberships:'orders'})[key]||key);
  const roles={super:'超级管理员',operations:'运营',finance:'财务',support:'客服',user:'普通用户'};
  let tab='',page=1,filter={},version=0,users=[],overview;
+ let taskPageSize=10;
+ let taskTimer,taskLoading=false,taskController,taskEpoch=0;
+ function scheduleTasks(){clearTimeout(taskTimer);if(tab==='tasks'&&!document.hidden)taskTimer=setTimeout(()=>void refreshTasks(),3000);}
+ async function refreshTasks(){
+  if(tab!=='tasks'||document.hidden||taskLoading)return;
+  const revision=version,c=root.querySelector('[data-content]');taskLoading=true;
+  try{await renderTaskList(c,revision,!!c.querySelector('.mg-table-wrap'));}catch{}finally{taskLoading=false;scheduleTasks();}
+ }
+ document.addEventListener('visibilitychange',()=>{taskEpoch++;taskController?.abort();clearTimeout(taskTimer);if(!document.hidden&&tab==='tasks')void refreshTasks();});
+ window.addEventListener('pagehide',()=>{taskEpoch++;taskController?.abort();clearTimeout(taskTimer);});
  const navGroups=[['业务概览',['dashboard']],['用户与交易',['users','points','orders','packages','membershipPlans','memberships','ledger']],['模型与任务',['tasks','prices','costs','provider']],['系统管理',['activities','roles','reconcile']]];
  let openNavGroup=null,lastNavTab='';
  const initial=location.hash.slice(1);
@@ -41,7 +51,7 @@ function start(){
   content.querySelector('[data-filters]').onsubmit=e=>{e.preventDefault();filter=Object.fromEntries(new FormData(e.target));page=1;void render();};
  }
  function pagination(content,result){content.insertAdjacentHTML('beforeend',`<div class="admin-pagination"><span>共 ${num(result.total)} 条 · 第 ${result.page} 页</span><div><button data-prev ${page<=1?'disabled':''}>上一页</button><button data-next ${page*25>=result.total?'disabled':''}>下一页</button></div></div>`);content.querySelector('[data-prev]').onclick=()=>{page--;void render();};content.querySelector('[data-next]').onclick=()=>{page++;void render();};}
- async function render(){const revision=++version;shell();const c=root.querySelector('[data-content]');try{
+ async function render(){taskEpoch++;taskController?.abort();clearTimeout(taskTimer);const revision=++version;shell();const c=root.querySelector('[data-content]');try{
   overview=await api('/api/admin/overview');users=overview.users;if(revision!==version)return;
   if(tab==='costs'){await renderCosts(c,{api,table,controls,pagination,modal,filter,page,users,valid:()=>revision===version,notice});return;}
   if(['membershipPlans','memberships'].includes(tab)){await renderMembershipAdmin(c,{api,table,modal,valid:()=>revision===version,users,filter,page,controls,pagination},tab);return;}
@@ -82,15 +92,56 @@ function start(){
    c.querySelectorAll('[data-refund]').forEach(b=>b.onclick=async()=>{const o=result.items.find(o=>o.id===b.dataset.refund);let preview;try{preview=await api('/api/admin/ops/orders/'+o.id+'/refund-preview');}catch(error){notice(error.message,true);return;}if(!preview.eligible){notice(preview.reason,true);return;}modal('记录已完成的线下退款',`<p class="admin-muted">此操作不会向支付渠道转账。请先在线下退回 ${money(o.amountCents)}，再记录退款并扣回 ${num(preview.points)} 积分。${o.kind==='membership'?'仅支持未消费、未预扣且未发生积分过期的会员全额退款；已有续费需先退最后一笔。':'用户可用积分不足时无法操作。'}</p><label>实际退款交易号<input name="refundReference" maxlength="150" required></label><label>退款原因<input name="reason" maxlength="150" required></label>`,v=>api('/api/admin/ops/orders/'+o.id+'/refund',v),'已线下退款，扣回积分');});
    c.querySelectorAll('[data-cancel-order]').forEach(b=>b.onclick=()=>modal('取消待付款订单','<p class="admin-muted">取消后此订单不能再确认到账。请确认没有待核对的收款。</p>',()=>api('/api/admin/ops/orders/'+b.dataset.cancelOrder+'/cancel',{}),'确认取消'));return;
   }
-  if(tab==='tasks'){
-   const result=await api('/api/admin/ops/tasks?'+new URLSearchParams({...filter,page}));if(revision!==version)return;
-   c.innerHTML=table(['任务 / 时间','类型','用户','模型','状态','积分状态','失败原因 / 处理'],result.items.map(t=>`<tr><td>${esc(t.title)}<small>${esc(t.id)}<br>${date(t.createdAt)}</small></td><td>${t.taskType==='text'?'AI 文本':'生图'}</td><td>${name(t.userId)}</td><td>${esc(t.model||'—')}</td><td>${status(t.status)}</td><td>${billing(t.billingStatus)}<small>${num(t.points)} 积分</small></td><td class="admin-error">${esc(t.error||'—')}${t.status==='failed'&&t.billingStatus==='reserved'&&t.taskType!=='text'?`<button class="mg-button" data-release="${esc(t.kind)}:${esc(t.id)}">补退预扣积分</button>`:''}</td></tr>`).join(''))+'<p class="admin-muted">包含生图与 AI 帮写、策划、润色等文本调用，每次模型调用单独记录。失败调用的预扣按积分有效期规则返还。异常筛选包含失败任务、超过 30 分钟未更新且仍有预扣的任务。生图补退仅支持已失败任务，重复处理不会重复退分。</p>';
-   controls(c,['queued','running','succeeded','failed'],`<label>任务类型<select name="taskType"><option value="">全部类型</option><option value="image" ${filter.taskType==='image'?'selected':''}>生图</option><option value="text" ${filter.taskType==='text'?'selected':''}>AI 帮写 / 文本</option></select></label><label>范围<select name="exceptions"><option value="">全部任务</option><option value="1" ${filter.exceptions==='1'?'selected':''}>异常任务</option></select></label>`);pagination(c,result);
+  if(tab==='tasks'){await renderTaskList(c,revision);scheduleTasks();}
+
+
+ }catch(error){if(revision===version){c.textContent='加载失败，请刷新重试。';notice(error.message,true);}}}
+
+ async function renderTaskList(c,revision,automatic=false){
+   const epoch=taskEpoch;taskController?.abort();taskController=new AbortController();
+   const result=await api('/api/admin/ops/tasks?'+new URLSearchParams({...filter,page,pageSize:taskPageSize}),undefined,taskController.signal);if(epoch!==taskEpoch||revision!==version||tab!=='tasks'||(automatic&&document.hidden))return;
+   page=result.page;
+   const markup=table(['任务 / 时间','耗时','类型','用户','模型','状态','积分状态','失败原因 / 处理'],result.items.map(t=>`<tr><td>${esc(t.title)}<small data-task-attribution>${esc(t.moduleLabel||'模块未记录')} · ${esc(t.functionLabel||'功能未记录')}</small><small>${esc(t.id)}<br>${date(t.createdAt)}</small></td><td>${t.duration?`<button type="button" class="mg-link" data-task-duration="${esc(t.kind+':'+t.id)}">${taskDuration(t.duration.totalMs)}</button>${t.duration.active?'<small>截至刷新时</small>':''}`:'未记录'}</td><td>${t.taskType==='text'?'AI 文本':'生图'}</td><td>${name(t.userId)}</td><td>${esc(t.model||'—')}</td><td>${status(t.status)}</td><td>${billing(t.billingStatus)}<small>${num(t.points)} 积分</small></td><td class="admin-error">${esc(t.error||'—')}${t.status==='failed'&&t.billingStatus==='reserved'&&t.taskType!=='text'?`<button class="mg-button" data-release="${esc(t.kind)}:${esc(t.id)}">补退预扣积分</button>`:''}</td></tr>`).join(''))+'<p class="admin-muted">包含生图与 AI 帮写、策划、润色等文本调用，每次模型调用单独记录。失败调用的预扣按积分有效期规则返还。异常筛选包含失败任务、超过 30 分钟未更新且仍有预扣的任务。生图补退仅支持已失败任务，重复处理不会重复退分。</p>';
+   if(automatic){
+    const shell=document.createElement('div');shell.innerHTML=markup;
+    c.querySelector('.mg-table-wrap').replaceWith(shell.querySelector('.mg-table-wrap'));
+   }else c.innerHTML=markup;
+   if(!automatic){
+   controls(c,['queued','running','succeeded','failed'],`<label>任务类型<select name="taskType"><option value="">全部类型</option><option value="image" ${filter.taskType==='image'?'selected':''}>生图</option><option value="text" ${filter.taskType==='text'?'selected':''}>AI 帮写 / 文本</option></select></label><label>范围<select name="exceptions"><option value="">全部任务</option><option value="1" ${filter.exceptions==='1'?'selected':''}>异常任务</option></select></label>`);
+   c.insertAdjacentHTML('beforeend','<div data-task-pagination>'+numberedPagination(result,'task')+'</div>');
+   }else if(!c.querySelector('[data-task-pagination]').contains(document.activeElement))c.querySelector('[data-task-pagination]').innerHTML=numberedPagination(result,'task');
+   c.querySelectorAll('[data-task-page]').forEach(button=>button.onclick=()=>{
+    page=Number(button.dataset.taskPage);
+    void render();
+   });
+   c.querySelector('[data-task-page-size]').onchange=event=>{
+    taskPageSize=Number(event.target.value);
+    page=1;
+    void render();
+   };
+   const tasksById=new Map(result.items.map(task=>[task.kind+':'+task.id,task]));
+   c.querySelectorAll('[data-task-duration]').forEach(button=>button.onclick=()=>showTaskTiming(tasksById.get(button.dataset.taskDuration)));
    c.querySelectorAll('[data-release]').forEach(b=>b.onclick=()=>{const [kind,id]=b.dataset.release.split(':');modal('补退失败任务预扣积分','<label>处理原因<input name="reason" required maxlength="150"></label>',v=>api('/api/admin/ops/tasks/'+kind+'/'+id+'/release',v),'确认补退');});
   }
 
- }catch(error){if(revision===version){c.textContent='加载失败，请刷新重试。';notice(error.message,true);}}}
- function billing(value){return ({reserved:'预扣中',consumed:'已结算',refunded:'已退回',untracked:'未记录计费'})[value]||value;}
+ function taskDuration(ms){
+  if(ms==null)return '未记录';
+  if(ms<1000)return ms+' 毫秒';
+  const seconds=(ms%60000/1000).toFixed(2)+' 秒';
+  return ms<60000?seconds:Math.floor(ms/60000)+' 分 '+seconds;
+ }
+ function showTaskTiming(task){
+  const timing=task.duration;
+  const dialog=document.createElement('dialog');
+  dialog.className='admin-modal admin-detail';
+  dialog.setAttribute('aria-label','任务耗时详情');
+  dialog.innerHTML=`<header><h2>任务耗时详情</h2><button type="button" aria-label="关闭">×</button></header><p>${esc(task.title)}</p><p><strong>${timing.active?'截至刷新时':'总耗时'} · ${taskDuration(timing.totalMs)}</strong></p>${table(['阶段','耗时'],timing.parts.map(part=>`<tr><td>${esc(part.label)}</td><td>${taskDuration(part.ms)}</td></tr>`).join(''))}<p class="admin-muted">${esc(timing.note)}</p>`;
+  dialog.querySelector('button').onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+ }
+ function billing(value){return ({not_charged:'未扣费',reserved:'预扣中',consumed:'已结算',refunded:'已退回',untracked:'未记录计费'})[value]||value;}
  function recordTable(kind,items){
   if(kind==='ledger')return table(['时间','用户','类型','变动 / 结算','可用余额','原因 / 关联记录','操作人'],items.map(v=>`<tr><td>${date(v.createdAt)}</td><td>${name(v.userId)}</td><td>${({adjust:'积分调整',reserve:'任务预扣',consume:'任务结算',refund:'失败退回'})[v.type]||esc(v.type)}</td><td>${v.type==='consume'?'消耗 '+num(v.cost):(v.amount>0?'+':'')+num(v.amount)}</td><td>${num(v.balanceAfter)}</td><td>${esc(v.reason)}<small>${esc(v.orderId||v.reference||'')}</small></td><td>${v.operatorId?name(v.operatorId):'系统'}</td></tr>`).join(''));
   return table(['时间','用户','操作','关联内容','结果'],items.map(v=>`<tr><td>${date(v.createdAt)}</td><td>${name(v.userId)}</td><td>${esc(v.action)}</td><td>${esc(v.resourceName||'—')}<small>${esc(v.resourceId||'')}</small></td><td>${v.status==='success'?'成功':v.status==='failed'?'失败':esc(v.status||'—')}</td></tr>`).join(''));

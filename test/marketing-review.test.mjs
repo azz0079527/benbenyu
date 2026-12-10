@@ -23,13 +23,22 @@ test('一次营销审核只重写指定任务，保留参数和其他任务；�
 });
 
 test('单图优化接口只保存目标卡片；过期请求、坏结果保留现场且不提交生图',async()=>{
- const dir=await mkdtemp(path.join(tmpdir(),'marketing-review-'));let child,calls=0,bad=false;
+ const dir=await mkdtemp(path.join(tmpdir(),'marketing-review-'));let child,calls=0,bad=false;const responses=[],requests=[];
  const mock=http.createServer(async(req,res)=>{
+  try{
   let raw='';for await(const b of req)raw+=b;calls++;
-  const prompt=JSON.parse(raw).messages[1].content[0].text;
-  const task=JSON.parse(prompt.split('待审核任务：')[1].split('\n只返回JSON')[0])[0];
-  const out=bad?{items:[]}:{items:[{id:task.id,status:'rewrite',reason:'用主题光影代替普通摆拍',description:'商品主题光影',prompt:'完整商品与有层次的主题色光影，真实比例'}]};
+  const user=JSON.parse(raw).messages.find(message=>message.role==='user');
+  const prompt=user.content.find(part=>part.type==='text').text;
+  assert.match(prompt,/headline、subheadline、paramText 是独立文案的返回位置/);
+  assert.match(prompt,/只描述文字区位置、层级和排版，不重复文案原文/);
+  const packet=prompt.split('\n').map(line=>{try{return JSON.parse(line);}catch{return null;}}).find(value=>Array.isArray(value?.targets));
+  assert.ok(packet,'请求须包含当前独立文案资料包');assert.equal(packet.targets.length,1);
+  const task=packet.targets[0];requests.push(task);
+  const item={id:task.id,status:'rewrite',reason:'用主题光影代替普通摆拍',headline:task.locked?'通透杯身映酒色':'为小聚添一抹紫',subheadline:task.locked?'淡紫杯脚柔和撞色':'淡紫杯脚衬托酒色',paramText:task.locked?task.copy.paramText:'材质：玻璃',description:'商品主题光影',prompt:'完整商品与有层次的主题色光影，真实比例；左侧文字区分主副两级排版'};
+  if(task.locked){item.description='不应采用的新构图';item.prompt='不应采用的新画面提示词';}
+  const out=bad?{items:[]}:{items:[item]};responses.push(out);
   res.setHeader('Content-Type','application/json');res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(out)}}]}));
+  }catch(error){res.statusCode=500;res.end(JSON.stringify({error:error.message}));}
  });
  try{
   await new Promise(r=>mock.listen(0,'127.0.0.1',r));
@@ -37,15 +46,29 @@ test('单图优化接口只保存目标卡片；过期请求、坏结果保留�
   const base=await new Promise((resolve,reject)=>{let log='';const timer=setTimeout(()=>reject(Error('启动超时')),10000);child.stdout.on('data',b=>{log+=b;const m=log.match(/http:\/\/127.0.0.1:\d+/);if(m){clearTimeout(timer);resolve(m[0]);}});child.on('error',reject);});
   async function api(route,method='GET',body,status=200){const r=await authenticatedFetch(base+route,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const out=await r.json();assert.equal(r.status,status,JSON.stringify(out));return out;}
   const image=await api('/api/assets','POST',{name:'杯.png',data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNeoAAAAASUVORK5CYII='},201);
-  let project=await api('/api/projects','POST',{kind:'sets',product:'杯',assetIds:[image.id],planningMode:'free',freeTypes:[{id:'m',typeId:'poster',count:1},{id:'s',typeId:'scene',count:1}],researchEnabled:false,visualReviewEnabled:false,textMode:'demo',mode:'demo',executionMode:'confirm'},201);
+  let project=await api('/api/projects','POST',{kind:'sets',product:'杯',confirmedSpecs:[{label:'材质',value:'玻璃'}],assetIds:[image.id],planningMode:'free',freeTypes:[{id:'m',typeId:'poster',count:1},{id:'s',typeId:'scene',count:1}],researchEnabled:false,visualReviewEnabled:false,textMode:'demo',mode:'demo',executionMode:'confirm'},201);
   project=await api(`/api/projects/${project.id}/plan`,'POST',{});assert.equal(calls,0);
   const original=structuredClone(project),request={cardId:project.cards[0].id,updatedAt:project.updatedAt};
   const reviewed=await api(`/api/projects/${project.id}/review-marketing`,'POST',request);
-  assert.equal(calls,1);assert.equal(reviewed.cards[0].prompt,'完整商品与有层次的主题色光影，真实比例');assert.deepEqual(reviewed.cards[1],original.cards[1]);
+  assert.equal(calls,1);assert.equal(requests[0].locked,false);
+  const first=responses[0].items[0];assert.ok(!Object.hasOwn(first,'lockedCopy'));
+  assert.deepEqual(reviewed.cards[0].lockedCopy,{headline:first.headline,subheadline:first.subheadline,paramText:first.paramText});
+  assert.equal(reviewed.cards[0].prompt,first.prompt);assert.equal(reviewed.cards[0].description,first.description);
+  for(const value of Object.values(reviewed.cards[0].lockedCopy))assert.ok(!reviewed.cards[0].prompt.includes(value));
+  assert.deepEqual(reviewed.cards[1],original.cards[1]);
   await api(`/api/projects/${project.id}/review-marketing`,'POST',request,409);assert.equal(calls,1);
   await api(`/api/projects/${project.id}/review-marketing`,'POST',{cardId:reviewed.cards[1].id,updatedAt:reviewed.updatedAt},400);assert.equal(calls,1);
-  bad=true;await api(`/api/projects/${project.id}/review-marketing`,'POST',{cardId:reviewed.cards[0].id,updatedAt:reviewed.updatedAt},400);
-  const saved=await api(`/api/projects/${project.id}`);assert.deepEqual(saved.cards,reviewed.cards);assert.equal(saved.updatedAt,reviewed.updatedAt);
+  const locked=await api(`/api/projects/${project.id}/lock-copy`,'POST',{cardId:reviewed.cards[0].id,updatedAt:reviewed.updatedAt});assert.equal(calls,1);
+  assert.equal(locked.cards[0].copyLocked,true);
+  const lockedReviewed=await api(`/api/projects/${project.id}/review-marketing`,'POST',{cardId:locked.cards[0].id,updatedAt:locked.updatedAt});
+  assert.equal(calls,2);assert.equal(requests[1].locked,true);
+  const second=responses[1].items[0];assert.ok(!Object.hasOwn(second,'lockedCopy'));
+  assert.deepEqual(lockedReviewed.cards[0].lockedCopy,{headline:second.headline,subheadline:second.subheadline,paramText:locked.cards[0].lockedCopy.paramText});
+  for(const key of ['description','prompt'])assert.equal(lockedReviewed.cards[0][key],locked.cards[0][key]);
+  assert.deepEqual(lockedReviewed.cards[1],locked.cards[1]);
+  for(const value of Object.values(lockedReviewed.cards[0].lockedCopy))assert.ok(!lockedReviewed.cards[0].prompt.includes(value));
+  bad=true;await api(`/api/projects/${project.id}/review-marketing`,'POST',{cardId:lockedReviewed.cards[0].id,updatedAt:lockedReviewed.updatedAt},400);assert.equal(calls,3);
+  const saved=await api(`/api/projects/${project.id}`);assert.deepEqual(saved.cards,lockedReviewed.cards);assert.equal(saved.updatedAt,lockedReviewed.updatedAt);
   assert.equal((await api('/api/state')).jobs.length,0);
  }finally{
   if(child&&child.exitCode===null){const done=new Promise(r=>child.once('exit',r));child.kill();await done;}

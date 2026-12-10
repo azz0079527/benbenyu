@@ -33,6 +33,12 @@ const yuan=n=>n===null?'待补齐':'¥'+(n/1e6).toFixed(4);
 const time=s=>s?new Date(s).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'—';
 const sourceName={estimated:'按用量估算',confirmed:'账单已核对',unknown:'待核对',historical:'历史未追踪',pending:'进行中','not-sent':'本地未发出'};
 
+export function recognitionBadge(stage) {
+ if(stage==='appearance')return '<span class="admin-recognition-stage appearance">商品图分析</span>';
+ if(stage==='spec')return '<span class="admin-recognition-stage spec">参数图识别</span>';
+ return '';
+}
+
 // Price snapshots explain this call even after the configured rates change.
 export function costBreakdown(r){
  const price=r.pricingSnapshot,u=r.usage;
@@ -80,13 +86,39 @@ function userCostMarkup(cost){
  return number(cost.points)+' 积分<small>'+status+'</small>'+(cost.sharedCalls>1?'<small>同笔结算 · 共 '+number(cost.sharedCalls)+' 条调用<br>积分勿重复相加</small>':'');
 }
 
+
+export function numberedPagination(report,prefix){
+ const {page,pageSize,total}=report;
+ const totalPages=report.totalPages??Math.max(1,Math.ceil(total/pageSize));
+ const nearby=Array.from({length:5},(_,index)=>page+index-2).filter(n=>n>=1&&n<=totalPages);
+ const pages=[...new Set([1,...nearby,totalPages])];
+ const pageButtons=pages.map((n,index)=>{
+  const gap=index>0&&n-pages[index-1]>1?'<span aria-hidden="true">…</span>':'';
+  const current=n===page?'aria-current="page" disabled':'';
+  return `${gap}<button type="button" data-${prefix}-page="${n}" ${current} aria-label="第 ${n} 页">${n}</button>`;
+ }).join('');
+ return `<div class="admin-pagination">
+  <span>共 ${number(total)} 条 · 第 ${page} / ${totalPages} 页</span>
+  <div class="cost-pagination-actions">
+   <label class="cost-page-size">每页 <select data-${prefix}-page-size aria-label="每页记录数">
+    <option value="10" ${pageSize===10?'selected':''}>10 条</option>
+    <option value="20" ${pageSize===20?'selected':''}>20 条</option>
+    ${prefix==='task'?'<option value="50" '+(pageSize===50?'selected':'')+'>50 条</option>':''}
+   </select></label>
+   <button type="button" data-${prefix}-page="${page-1}" ${page<=1?'disabled':''}>上一页</button>
+   ${pageButtons}
+   <button type="button" data-${prefix}-page="${page+1}" ${page>=totalPages?'disabled':''}>下一页</button>
+  </div>
+ </div>`;
+}
+
 export async function renderCosts(c,ctx){
  const {api,table,controls,pagination,modal,filter,page,users,valid,notice}=ctx;
  let [report,config]=await Promise.all([api('/api/admin/ops/costs?'+new URLSearchParams({...filter,page,pageSize:costDetailsPageSize})),api('/api/admin/ops/costs/config')]);if(!valid())return;
  const modelOptions='<option value="">全部模型</option>'+[...new Set([...config.imageModels,...config.textModels,...config.rules.map(v=>v.model),...report.byModel.map(v=>v.key),...(filter.model?[filter.model]:[])])].map(v=>`<option value="${esc(v)}" ${filter.model===v?'selected':''}>${esc(v)}</option>`).join('');
  const user=id=>{const u=users.find(v=>v.id===id);return u?esc(u.name):'未知用户';},s=report.summary;
  c.innerHTML=`<div class="mg-stats">${[['净充值收入',yuan(s.netReceivedMicros)],['已知模型成本',yuan(s.costCnyMicros)],['参考结余（充值口径）',yuan(s.cashSurplusMicros)],['待核对 / 历史记录',number(s.unknown)+' / '+number(s.historical)]].map(([label,value])=>`<div><span>${label}</span><strong>${value}</strong></div>`).join('')}</div><section class="admin-card"><h2>统计口径</h2><p class="admin-muted">充值收入按实际到账时间统计，退款按实际退款时间冲减；模型成本按调用结束时间统计，均使用北京时间。参考结余＝净充值收入－模型成本，包含预充值的时间差，不代表会计利润；尚未计入人工、服务器、支付手续费等费用。${report.modelFiltered?'当前已筛选模型：收入仍为所选用户同期全部充值，不向模型分摊，因此不计算结余。':''}</p><p class="admin-muted">人民币直付成本 ${yuan(s.directCnyMicros||0)}；服务商额度成本 ${credit(s.costMicros)}，其中估算 ${credit(s.estimatedMicros)}、账单已核对 ${credit(s.confirmedMicros)}。人民币按当前购入成本 ${report.cnyPerCredit===null?'待设置':'1 美元额度＝'+esc(report.cnyPerCredit)+' 元'} 折算，可调整用于成本估值。存在未知成本时不显示完整结余。</p><p class="admin-muted">调用追踪始于 ${time(report.trackingStartedAt)}。历史未追踪记录不补算为零。仅统计本系统调用，不导入服务商账号中其他软件的消费。搜索与来源筛选仅影响下方调用明细；日期、用户、模型筛选作用于成本汇总。</p><button class="mg-button" data-cost-config>配置成本单价</button></section><section class="admin-card"><h2>按模型统计</h2>${table(['模型','记录数','成本（按币种）','折算人民币','待核对'],report.byModel.map(r=>`<tr><td>${esc(r.key)}</td><td>${number(r.calls)}</td><td>${credit(r.costMicros)}${r.directCnyMicros?'<br>¥'+(r.directCnyMicros/1e6).toFixed(6):''}</td><td>${yuan(r.costCnyMicros)}</td><td>${number(r.unknown)}</td></tr>`).join(''))}</section><details class="admin-card"><summary>按用户统计</summary>${table(['用户','净充值收入','已知成本','参考结余','待核对'],report.byUser.map(r=>`<tr><td>${user(r.key)}</td><td>${yuan(r.netReceivedMicros)}</td><td>${yuan(r.costCnyMicros)}</td><td>${yuan(r.cashSurplusMicros)}</td><td>${number(r.unknown)}</td></tr>`).join(''))}</details><details class="admin-card"><summary>按日期统计</summary>${table(['日期','净充值收入','已知成本','参考结余','待核对'],report.byDay.map(r=>`<tr><td>${esc(r.key)}</td><td>${yuan(r.netReceivedMicros)}</td><td>${yuan(r.costCnyMicros)}</td><td>${yuan(r.cashSurplusMicros)}</td><td>${number(r.unknown)}</td></tr>`).join(''))}</details>${detailsMarkup(report)}`;
- function detailsMarkup(report){return `<section class="admin-card" data-cost-details><div class="admin-cost-heading"><h2>调用成本明细</h2><div class="admin-actions"><span class="admin-muted" data-cost-refresh-status role="status" aria-live="polite"></span><button class="mg-button" type="button" data-cost-refresh>刷新</button><button class="mg-button" type="button" data-cost-filter-date>${filter.from||filter.to?esc((filter.from||'不限')+' 至 '+(filter.to||'不限')):'筛选日期'} ▾</button><button class="mg-button" type="button" data-cost-filter-user>筛选用户${filter.userId?'（已筛选）':''} ▾</button><button class="mg-button" type="button" data-cost-filter-model>筛选模型${filter.model?'（已筛选）':''} ▾</button></div></div>${table(['时间 / 用户','模块 / 功能','模型 / 规格','用量','成本（额度）','用户成本','依据 / 处理'],report.items.map(r=>`<tr><td>${time(r.completedAt||r.createdAt)}<small>${user(r.userId)}</small></td><td>${esc(r.moduleLabel||'未记录')}<small>${esc(r.functionLabel||'未记录')}</small></td><td>${esc(r.model)}<small>${esc(r.resolution)}</small><details class="admin-cost-record-id"><summary>查看编号</summary><label>调用记录编号<input type="text" readonly aria-label="调用记录编号" value="${esc(r.id)}"></label><button class="mg-button" type="button" data-cost-copy-id="${esc(r.id)}">复制编号</button><span data-copy-status role="status" aria-live="polite"></span></details></td><td>${usageMarkup(r)}</td><td>${r.amountMicros===null?'待核对':amount(r)}<small>${sourceName[r.source]||esc(r.source)}</small>${costBreakdown(r)}</td><td>${userCostMarkup(r.userCost)}</td><td>${esc(r.manual?.reason||r.uncertainty||'调用时价格快照')}<small>${esc(r.manual?.reference||r.providerRequestId||'')}</small>${!['not-sent','pending'].includes(r.source)?`<button class="mg-button" data-cost-confirm="${esc(r.id)}">核对账单</button>`:''}</td></tr>`).join(''))}<div data-cost-pagination></div></section>`;}
+ function detailsMarkup(report){return `<section class="admin-card" data-cost-details><div class="admin-cost-heading"><h2>调用成本明细</h2><div class="admin-actions"><span class="admin-muted" data-cost-refresh-status role="status" aria-live="polite"></span><button class="mg-button" type="button" data-cost-refresh>刷新</button><button class="mg-button" type="button" data-cost-filter-date>${filter.from||filter.to?esc((filter.from||'不限')+' 至 '+(filter.to||'不限')):'筛选日期'} ▾</button><button class="mg-button" type="button" data-cost-filter-user>筛选用户${filter.userId?'（已筛选）':''} ▾</button><button class="mg-button" type="button" data-cost-filter-model>筛选模型${filter.model?'（已筛选）':''} ▾</button></div></div>${table(['时间 / 用户','模块 / 功能','模型 / 规格','用量','成本（额度）','用户成本','依据 / 处理'],report.items.map(r=>`<tr><td>${time(r.completedAt||r.createdAt)}<small>${user(r.userId)}</small></td><td>${esc(r.moduleLabel||'未记录')}<small>${esc(r.functionLabel||'未记录')}</small>${recognitionBadge(r.recognitionStage)}</td><td>${esc(r.model)}<small>${esc(r.resolution)}</small><details class="admin-cost-record-id"><summary>查看编号</summary><label>调用记录编号<input type="text" readonly aria-label="调用记录编号" value="${esc(r.id)}"></label><button class="mg-button" type="button" data-cost-copy-id="${esc(r.id)}">复制编号</button><span data-copy-status role="status" aria-live="polite"></span></details></td><td>${usageMarkup(r)}</td><td>${r.amountMicros===null?'待核对':amount(r)}<small>${sourceName[r.source]||esc(r.source)}</small>${costBreakdown(r)}</td><td>${userCostMarkup(r.userCost)}</td><td>${esc(r.manual?.reason||r.uncertainty||'调用时价格快照')}<small>${esc(r.manual?.reference||r.providerRequestId||'')}</small>${!['not-sent','pending'].includes(r.source)?`<button class="mg-button" data-cost-confirm="${esc(r.id)}">核对账单</button>`:''}</td></tr>`).join(''))}<div data-cost-pagination></div></section>`;}
  controls(c,[],`<label>模型<select name="model">${modelOptions}</select></label><label>明细来源<select name="source"><option value="">全部来源</option>${Object.entries(sourceName).map(([key,label])=>`<option value="${key}" ${filter.source===key?'selected':''}>${label}</option>`).join('')}</select></label>`);
 
  c.querySelector('input[name="q"]').placeholder='调用编号、模型或凭证号';
@@ -104,9 +136,7 @@ export async function renderCosts(c,ctx){
  });
 
  const totalPages=report.totalPages||Math.max(1,Math.ceil(report.total/report.pageSize));
- const pages=[...new Set([1,...Array.from({length:5},(_,i)=>report.page+i-2).filter(n=>n>=1&&n<=totalPages),totalPages])].sort((a,b)=>a-b);
- const pageButtons=pages.map((n,i)=>(i&&n-pages[i-1]>1?'<span aria-hidden="true">…</span>':'')+'<button type="button" data-cost-page="'+n+'" '+(n===report.page?'aria-current="page" disabled':'')+' aria-label="第 '+n+' 页">'+n+'</button>').join('');
- details.querySelector('[data-cost-pagination]').innerHTML='<div class="admin-pagination"><span>共 '+number(report.total)+' 条 · 第 '+report.page+' / '+totalPages+' 页</span><div class="cost-pagination-actions"><label class="cost-page-size">每页 <select data-cost-page-size aria-label="每页记录数">'+[10,20].map(n=>'<option value="'+n+'" '+(report.pageSize===n?'selected':'')+'>'+n+' 条</option>').join('')+'</select></label><button type="button" data-cost-page="'+(report.page-1)+'" '+(report.page<=1?'disabled':'')+'>上一页</button>'+pageButtons+'<button type="button" data-cost-page="'+(report.page+1)+'" '+(report.page>=totalPages?'disabled':'')+'>下一页</button></div></div>';
+ details.querySelector('[data-cost-pagination]').innerHTML=numberedPagination(report,'cost');
  details.querySelectorAll('[data-cost-page]').forEach(button=>button.onclick=()=>loadDetails(Number(button.dataset.costPage),report.pageSize));
  details.querySelector('[data-cost-page-size]').onchange=e=>loadDetails(1,Number(e.target.value));
  details.querySelector('[data-cost-refresh]').onclick=()=>loadDetails(report.page,report.pageSize);

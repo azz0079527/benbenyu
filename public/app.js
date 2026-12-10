@@ -1,3 +1,35 @@
+// In-memory editing ownership. These tokens are not project revision numbers.
+function createDraftLifecycle(){
+ const records=new WeakMap();
+ function state(project){
+  if(!project)return null;
+  let value=records.get(project);
+  if(!value){value={phase:'active',token:{},writes:new Set(),queued:0,unconfirmed:false,conflict:false};records.set(project,value);}
+  return value;
+ }
+ const capture=project=>({project,token:state(project)?.token});
+ const active=project=>!!project&&state(project).phase==='active';
+ const accepts=(ticket,current)=>!!ticket&&ticket.project===current&&active(current)&&state(current).token===ticket.token;
+ function queue(project){const value=state(project);value.queued++;return ()=>{value.queued--;};}
+ function writing(project){
+  const value=state(project);let finish;
+  const pending=new Promise(resolve=>{finish=resolve;});value.writes.add(pending);
+  return ()=>{value.writes.delete(pending);finish();};
+ }
+ function prepare(project,dirty){
+  const value=state(project);
+  if(value.phase!=='active')return false;
+  value.unconfirmed=!!dirty||value.queued>0||value.writes.size>0;
+  value.phase='preparing';value.token={};return true;
+ }
+ function edited(project){const value=state(project);if(value.phase==='preparing')value.unconfirmed=true;}
+ function unsaved(project,dirty){const value=state(project);return !!dirty||!!value&&(value.queued>0||value.phase==='preparing'&&value.unconfirmed);}
+ async function waitWrites(project){const value=state(project);while(value.writes.size)await Promise.allSettled([...value.writes]);}
+ function cancel(project){const value=state(project);const dirty=value.unconfirmed;value.phase='active';value.token={};value.unconfirmed=false;return dirty;}
+ function invalidate(project){const value=state(project);value.phase='invalid';value.token={};}
+ return {state,capture,active,accepts,queue,writing,prepare,edited,unsaved,waitWrites,cancel,invalidate};
+}
+
 import {directionFields,directionForDisplay,directionId,manualStyle,normalizeDirection,selectedDirection,updateManualStyle} from './visual-directions.js';
 /* Shared navigation icons only; product content icons are unchanged. */
 globalThis.ShelfieNavigation={icon(name){const paths={"home":"<path d=\"m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9\"/>","store":"<path d=\"M4 10v11h16V10M3 5h18l-1 5a3 3 0 0 1-4 0 3 3 0 0 1-4 0 3 3 0 0 1-4 0 3 3 0 0 1-4 0L3 5ZM5 5l1-3h12l1 3M9 21v-7h6v7\"/>","image":"<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8\" cy=\"8\" r=\"1.5\"/><path d=\"m3 17 5-5 4 4 4-6 5 6\"/>","video":"<rect x=\"3\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"m15 10 6-4v12l-6-4\"/>","layout":"<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 8h18M10 8v13\"/>","spark":"<path d=\"m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5ZM20 2v5M17.5 4.5h5\"/>","user":"<circle cx=\"12\" cy=\"7\" r=\"3.5\"/><path d=\"M4 21c0-4 3.6-7 8-7s8 3 8 7\"/>","users":"<circle cx=\"8\" cy=\"7\" r=\"3\"/><circle cx=\"18\" cy=\"8\" r=\"2.5\"/><path d=\"M2 21v-1a6 6 0 0 1 12 0v1M15 15a5 5 0 0 1 7 5v1\"/>","works":"<g fill=\"currentColor\" stroke=\"none\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/></g>","upload":"<path d=\"M12 17V3m-6 6 6-6 6 6M3 16v5h18v-5\"/>","heart":"<path d=\"M20.7 5.3a5 5 0 0 0-7.1 0L12 6.9l-1.6-1.6a5 5 0 0 0-7.1 7.1L12 21l8.7-8.6a5 5 0 0 0 0-7.1Z\"/>","layers":"<rect x=\"3\" y=\"9\" width=\"16\" height=\"12\" rx=\"1.5\"/><path d=\"M5 9V5h16v12M7 5V2h15v11\"/>","file":"<rect x=\"5\" y=\"2\" width=\"14\" height=\"20\" rx=\"2\"/><path d=\"M8 7h8M8 11h8M8 15h8M8 19h5\"/>","sliders":"<path d=\"M3 7h4m4 0h10M3 17h10m4 0h4\"/><circle cx=\"9\" cy=\"7\" r=\"2\"/><circle cx=\"15\" cy=\"17\" r=\"2\"/>","order":"<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 9h18M7 14h5M7 17h3\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 6v6l4 2\"/>"};return '<svg class="navigation-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(paths[name]||paths.user)+'</svg>';}};
@@ -52,7 +84,7 @@ globalThis.ShelfieSubaccounts={render,mount};
 /* MY MODULE START */
 (()=>{
 const E=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const groups=[['个人资产',[['works','我的创作','▦'],['uploads','我的上传','↥'],['favorites','我的收藏','♡']]],['团队资产库',[['materials','商品素材库','▧'],['team','团队创作记录','▤']]],['账号与管理',[['accounts','子账号管理','♙'],['profile','账号设置','☷'],['orders','我的订单','▣'],['points','积分记录','◷']]]];
+const groups=[['个人资产',[['works','我的创作','▦'],['uploads','我的上传','↥'],['favorites','我的收藏','♡']]],['团队资产库',[['materials','商品素材库','▧'],['team','团队创作记录','▤']]],['账号与管理',[...(document.documentElement.hasAttribute('data-shelfie-user-site')?[]:[['accounts','子账号管理','♙']]),['profile','账号设置','☷'],['orders','我的订单','▣'],['points','积分记录','◷']]]];
 const titles=Object.fromEntries(groups.flatMap(g=>g[1].map(i=>[i[0],i[1]])));
 const kinds=[['whitebg','一键白底图'],['retouch','产品精修'],['all','全部'],['sets','电商套图'],['aplus','A+详情页'],['clothing','服装套图'],['replica','图像复刻'],['smart','智能创作'],['anyedit','万能改图'],['video','视频创作']];
 let ctx,kind='all',media='all',query='',from='',to='',page=1,lastSection='',saved=[],account={},remote={},requestId=0;
@@ -323,6 +355,166 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const icons={"home":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path class=\"icon-wash\" d=\"m4 10 8-6 8 6v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Z\"/><path d=\"m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9\"/><path class=\"icon-accent\" d=\"M10 9h4\"/></svg>","grid":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><rect class=\"icon-wash\" x=\"8\" y=\"7\" width=\"13\" height=\"14\" rx=\"2.5\"/><path d=\"M7 17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1\"/><rect x=\"7\" y=\"7\" width=\"14\" height=\"14\" rx=\"2.5\"/><path class=\"icon-accent\" d=\"M7 12h14M12 12v9\"/></svg>","image":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><rect class=\"icon-wash\" x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><circle class=\"icon-accent\" cx=\"8\" cy=\"9\" r=\"1.5\"/><path d=\"m4 17 5-5 4 4 3-3 5 5\"/></svg>","video":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><rect class=\"icon-wash\" x=\"3\" y=\"6\" width=\"14\" height=\"14\" rx=\"3\"/><rect x=\"3\" y=\"6\" width=\"18\" height=\"14\" rx=\"3\"/><path d=\"M3 10h18M7 3l2 3M13 3l2 3M19 3l2 3\"/><path class=\"icon-accent\" d=\"m10 13 5 2.5-5 2.5Z\"/></svg>","templates":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><rect class=\"icon-wash\" x=\"3\" y=\"3\" width=\"8\" height=\"18\" rx=\"2\"/><rect x=\"3\" y=\"3\" width=\"8\" height=\"18\" rx=\"2\"/><rect class=\"icon-accent\" x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"2\"/><rect x=\"14\" y=\"13\" width=\"7\" height=\"8\" rx=\"2\"/></svg>","spark":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path class=\"icon-wash\" d=\"m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5Z\"/><path d=\"m10 3 2.5 6.5L19 12l-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2.5Z\"/><path class=\"icon-accent\" d=\"M19 2v5M16.5 4.5h5M21 17v4M19 19h4\"/></svg>","assets":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path class=\"icon-wash\" d=\"M3 8h18l-2 12H5Z\"/><path d=\"M3 8h18l-2 12H5ZM6 8V4h12v4\"/><path class=\"icon-accent\" d=\"M9 12h6M10 15h4\"/></svg>","history":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><rect class=\"icon-wash\" x=\"5\" y=\"3\" width=\"15\" height=\"18\" rx=\"3\"/><path d=\"M9 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9M9 3v18M5 7H3M5 12H3M5 17H3\"/><path class=\"icon-accent\" d=\"m12 12 2 2 3-4\"/></svg>","settings":"<svg class=\"studio-icon\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\" focusable=\"false\"><path class=\"icon-wash\" d=\"m12 2 8.5 5v10L12 22l-8.5-5V7Z\"/><path d=\"m12 3 8 4.5v9L12 21l-8-4.5v-9Z\"/><circle class=\"icon-accent\" cx=\"12\" cy=\"12\" r=\"3.5\"/></svg>"};
 const names={whitebg:'一键白底图',retouch:'产品精修',aiediting:'AI图片编辑',my:'我的',membership:'会员充值',anyedit:'万能改图',smart:'智能创作',replica:'图像复刻',home:'创作工作台',clothing:'服装套图',sets:'电商套图',aplus:'A+详情页',single:'单图创作',video:'视频工作台',templates:'灵感模板',assets:'素材资产',history:'作品与任务',agent:'Agent / 画板',settings:'模型设置'};
 let state,route='home',draft=null,dirty=false,busy=false,saveTimer,savePromise=Promise.resolve(),filter='all';
+const draftLifecycle=createDraftLifecycle();
+const serverContentViews=new WeakMap();
+// Page-local editing history, independent of server-switch ownership tokens.
+const planningEdits=new WeakMap(),planningRequests=new WeakMap(),planningReviews=new WeakMap();
+let activePlanningRequest=null;
+const planningEditVersion=project=>planningEdits.get(project)||0;
+function notePlanningEdit(project){if(project)planningEdits.set(project,planningEditVersion(project)+1);}
+function unconfirmedPlanningInput(project){
+ return !!project&&((draft===project&&dirty)||!!pendingDraftSaves.get(project)||
+  (project.kind==='sets'&&draftLifecycle.unsaved(project,draft===project&&dirty)));
+}
+function planningInputChanged(request){return planningEditVersion(request.project)!==request.editVersion;}
+function planningRequestCurrent(request){return draft===request.project&&acceptsDraftReply(request.ticket);}
+function planningMayReplace(project,request){
+ return !hasSaveConflict(project)&&!unconfirmedPlanningInput(project)&&!planningReviews.has(project)&&
+  (!request||!planningInputChanged(request));
+}
+let serverSwitch=null;
+const ignoredDraftReply=()=>Object.assign(new Error(''),{code:'DRAFT_REPLY_IGNORED'});
+const isIgnoredDraftReply=error=>error?.code==='DRAFT_REPLY_IGNORED';
+const currentDraftTicket=()=>draft?.kind==='sets'?draftLifecycle.capture(draft):null;
+const acceptsDraftReply=ticket=>!ticket||draftLifecycle.accepts(ticket,draft);
+const preparingServerContent=()=>serverSwitch?.project===draft;
+const hasUnsavedInput=()=>unconfirmedPlanningInput(draft);
+const savedVersionConflict=error=>error?.status===409&&error.message==='方案已在其他页面更新，请刷新后重试。';
+
+// Only editable inputs are compared. Generated results and revision/status fields are excluded.
+const serverDifferenceFields=[
+ ['product','商品名称'],['brief','商品资料'],['material','材质'],['temperatureRange','温度范围'],
+ ['assetIds','商品图片'],['assetPurposes','图片用途'],['multiSku','多规格设置'],['skus','SKU资料'],
+ ['purchaseAudience','购买人群'],['confirmedSpecs','确认参数'],['style','风格要求'],
+ ['market','目标市场'],['platform','销售平台'],['language','文案语言'],['userRequirements','补充要求'],
+ ['manualTheme','指定主题'],['planningMode','组图方式'],['freeTypes','出图类型'],
+ ['mainRatio','主图比例'],['detailRatio','详情比例'],['resolution','分辨率'],['globalImageModel','图片模型']
+];
+function differenceValue(key,value){
+ if(key==='assetIds')return (value||[]).map(id=>asset(id)?.name||id);
+ if(key==='assetPurposes')return Object.fromEntries(Object.entries(value||{}).map(([id,purpose])=>[asset(id)?.name||id,purpose]));
+ if(key==='skus')return (value||[]).map(s=>({name:s.name,assetIds:differenceValue('assetIds',s.assetIds),specs:s.specs,material:s.material,temperatureRange:s.temperatureRange}));
+ if(key==='freeTypes')return (value||[]).map(t=>({name:t.name,goal:t.goal,count:t.count,outputKind:t.outputKind}));
+ return value??'';
+}
+function serverContentDifferences(local,remote){
+ return serverDifferenceFields.flatMap(([key,label])=>{
+  const a=differenceValue(key,local[key]),b=differenceValue(key,remote[key]);
+  const show=v=>typeof v==='string'?v||'未填写':JSON.stringify(v,null,2);
+  return JSON.stringify(a)===JSON.stringify(b)?[]:[{label,local:show(a),remote:show(b)}];
+ });
+}
+const conflictMessage='内容已在其他地方保存，和当前页面不一致。';
+const conflictReadError='读取已保存内容失败，当前输入已保留。';
+function hasSaveConflict(project=draft){return project?.kind==='sets'&&draftLifecycle.state(project).conflict===true;}
+const conflictBlockedActions=new Set(['plan','explore-direction','generate','generate-one','analyze','visual-analyze','generate-sets-strategy','choose-sets-strategy','review-marketing','rewrite-sku-task','recommend-skus','research','retry-job','retry-batch']);
+function requireResolvedConflict(project=draft){if(hasSaveConflict(project))throw Error('请先处理当前页面与已保存内容的不一致，再继续此操作。');}
+function savedContentView(project){let view=serverContentViews.get(project);if(!view){view={expanded:false};serverContentViews.set(project,view);}return view;}
+function conflictSelectionNames(project){
+ const selected=project.setsStrategy?.result?.directions?.find(d=>d.id===project.setsStrategy.selectedId);
+ const visual=(project.styleDirections||[]).find(d=>directionId(d)===project.selectedStyleDirectionId);
+ return {motivation:selected?.motivation||'尚未选定',visual:project.selectedStyleDirectionId==='custom'?'自定义风格':visual?.title||'尚未选定'};
+}
+function savedContentComparison(local,remote){
+ const column=(label,p)=>{const names=conflictSelectionNames(p);return '<div><h4>'+esc(label)+'</h4><p>购买动机：'+esc(names.motivation)+'</p><p>视觉方向：'+esc(names.visual)+'</p></div>';};
+ return '<div class="server-content-difference">'+column('当前页面',local)+column('已保存的内容',remote)+'</div>';
+}
+function conflictNotice(project){
+ if(!hasSaveConflict(project))return '';
+ return '<div class="save-conflict-notice" role="status"><strong>'+conflictMessage+'</strong><p>当前输入已保留。请先处理这份不一致，再继续策划或生成。</p><div class="row">'+btn('view-server-content','查看已保存的内容','outline')+btn('prepare-server-content','改用已保存的内容','outline',preparingServerContent()?'disabled':'')+'</div></div>';
+}
+function updateConflictPresentation(){
+ const content=document.querySelector('#content');if(!content)return;
+ let notice=content.querySelector('[data-save-conflict-notice]');
+ if(hasSaveConflict()){
+  if(!notice){notice=document.createElement('div');notice.dataset.saveConflictNotice='';content.prepend(notice);}
+  const markup=conflictNotice(draft);if(notice.innerHTML!==markup)notice.innerHTML=markup;
+ }else notice?.remove();
+ if(!hasSaveConflict())document.querySelectorAll('[data-conflict-help]').forEach(el=>el.remove());
+ document.querySelectorAll('[data-action]').forEach(button=>{
+  if(!conflictBlockedActions.has(button.dataset.action)||!hasSaveConflict())return;
+  button.disabled=true;
+  const parent=button.parentElement;if(!parent||parent.querySelector('[data-conflict-help]'))return;
+  const help=document.createElement('p');help.dataset.conflictHelp='';help.className='save-conflict-help';
+  help.innerHTML='此操作已暂停，请先处理内容不一致。'+btn('view-server-content','查看已保存的内容','text-button');parent.append(help);
+ });
+}
+function serverContentPanel(project){
+ if(!hasSaveConflict(project))return '';
+ const view=savedContentView(project),preparing=serverSwitch?.project===project;
+ const remote=preparing?(serverSwitch.phase==='ready'?serverSwitch.confirmedContent:null):view.project;
+ const expanded=view.expanded||preparing;
+ return '<section class="server-content-panel" aria-label="已保存内容对照"><div class="row spread"><strong>有未处理的不一致</strong>'+btn('toggle-server-content',expanded?'收起对照':'查看已保存的内容','text-button','aria-expanded="'+expanded+'"'+(preparing?' disabled':''))+'</div>'+
+  (expanded?'<div class="server-content-preview"><p>这里只简要对照已选内容，不代表整份资料相同。查看不会改动当前输入。</p>'+
+   (view.error?'<p role="alert">'+conflictReadError+'</p>':'')+
+   (preparing&&serverSwitch.phase==='loading'?'<p role="status">正在等待已发出的写入结束，再读取确认内容…</p>':view.loading?'<p role="status">正在读取已保存的内容…</p>':'')+
+   (remote?(view.stale&&!preparing?'<p>上次读取内容，本次未更新</p>':'')+savedContentComparison(project,remote):'')+
+   (preparing?'<div class="server-content-confirm"><p>将改用整份已保存内容，包括商品资料与策划方案；当前未保存修改将被替换。</p>'+btn('cancel-server-content','取消，保留当前输入','outline')+btn('confirm-server-content','确认替换当前内容','primary',serverSwitch.phase==='ready'?'':'disabled')+'</div>':'<div class="row">'+btn('prepare-server-content','改用已保存的内容','outline',view.loading?'disabled':'')+btn('view-server-content','重新获取已保存的内容','text-button',view.loading?'disabled':'')+'</div>')+'</div>':'')+'</section>';
+}
+function renderServerContentPanel(){
+ const host=document.querySelector('[data-server-content-host]');
+ if(host&&draft?.kind==='sets')host.innerHTML=serverContentPanel(draft);
+ updateBadges();
+}
+async function readServerContent(project){
+ const value=await api('/api/projects/'+project.id,'GET',undefined,{serverPreview:true});
+ if(!value||value.id!==project.id)throw Error(conflictReadError);
+ return value;
+}
+async function viewServerContent({open=true}={}){
+ const project=draft;if(!hasSaveConflict(project)||serverSwitch)return;
+ const view=savedContentView(project);
+ if(open){view.expanded=true;setsVisualOpen=true;planDrawerOpen=false;render();}
+ if(view.loading)return;
+ const request={};view.readRequest=request;view.loading=true;view.error='';renderServerContentPanel();
+ try{const remote=await readServerContent(project);if(draft===project&&view.readRequest===request){view.project=remote;view.stale=false;}}
+ catch(error){if(draft===project&&view.readRequest===request){view.error=conflictReadError;view.stale=!!view.project;}}
+ finally{if(view.readRequest===request){view.loading=false;if(draft===project)renderServerContentPanel();}}
+}
+function enterSaveConflict(project){
+ const first=!hasSaveConflict(project);draftLifecycle.state(project).conflict=true;
+ if(draft!==project)return;
+ if(first){const view=savedContentView(project);view.expanded=true;setsVisualOpen=true;planDrawerOpen=false;render();void viewServerContent({open:false});}
+ else renderServerContentPanel();
+}
+async function prepareServerContent(){
+ const project=draft;if(!hasSaveConflict(project)||serverSwitch)return;
+ if(!draftLifecycle.prepare(project,hasUnsavedInput()))return;
+ const view=savedContentView(project);view.readRequest={};view.loading=false;view.error='';view.expanded=true;
+ const preparing=serverSwitch={project,phase:'loading'};
+ clearTimeout(saveTimer);setsVisualOpen=true;planDrawerOpen=false;
+ render();updateBadges();
+ try{
+  await draftLifecycle.waitWrites(project);
+  const remote=await readServerContent(project);
+  if(serverSwitch!==preparing)return;
+  serverSwitch.phase='ready';serverSwitch.confirmedContent=structuredClone(remote);
+  view.project=remote;view.stale=false;renderServerContentPanel();
+ }catch(error){
+  if(serverSwitch===preparing){cancelServerContent();view.error=conflictReadError;view.stale=!!view.project;renderServerContentPanel();}
+ }
+}
+function cancelServerContent(){
+ if(!serverSwitch)return;
+ const project=serverSwitch.project;
+ const unsaved=draftLifecycle.cancel(project);serverSwitch=null;
+ if(draft===project){dirty=dirty||unsaved;if(dirty)scheduleDraftSave(project);renderServerContentPanel();}
+}
+function confirmServerContent(){
+ if(!serverSwitch||serverSwitch.phase!=='ready'||draft!==serverSwitch.project)return;
+ const {project,confirmedContent}=serverSwitch;
+ draftLifecycle.invalidate(project);clearTimeout(saveTimer);
+ draft=structuredClone(confirmedContent);dirty=false;serverSwitch=null;
+ const index=state.projects.findIndex(p=>p.id===draft.id);if(index>=0)state.projects[index]=structuredClone(confirmedContent);
+ serverContentViews.delete(project);planningReviews.delete(project);render();toast('已改用刚才确认的已保存内容。');
+}
+
+function scheduleDraftSave(project){
+ clearTimeout(saveTimer);
+ if(project?.kind==='sets'&&!draftLifecycle.active(project))return;
+ saveTimer=setTimeout(()=>{if(draft===project)save().catch(error=>{if(!isIgnoredDraftReply(error))toast(error.message);});},800);
+}
+
 let workspaceSuspended=false,workspaceSnapshot;
 globalThis.ShelfiePlanDraft=()=>workspaceSuspended?null:draft;
 export function suspendWorkspace(){
@@ -344,8 +536,34 @@ export async function resumeWorkspace(){
 }
 const analysisRuns=new Map();
 const seconds=ms=>(ms/1000).toFixed(1)+' 秒';
-async function api(url,method='GET',body){const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const data=await r.json();if(!r.ok)throw new Error(data.error||'请求失败');return data;}
-function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),4500);}
+
+async function api(url,method='GET',body,options={}){
+  if(method==='POST'&&draft&&url.startsWith('/api/projects/'+draft.id+'/')&&['plan','explore','analyze','visual','strategy','select-strategy','generate','review-marketing','rewrite-sku-task','recommend-skus','research'].includes(url.split('/').at(-1)))requireResolvedConflict();
+  const project=draft?.kind==='sets'?draft:null;
+  const scoped=!options.serverPreview&&project&&(url==='/api/state'||url.startsWith('/api/projects/'+project.id));
+  const ticket=scoped?draftLifecycle.capture(project):null;
+  if(scoped&&!draftLifecycle.active(project))throw ignoredDraftReply();
+  const finish=scoped&&method!=='GET'?draftLifecycle.writing(project):null;
+  let r,data;
+  try{
+   r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+   data=await r.json();
+  }catch(error){if(ticket&&!acceptsDraftReply(ticket))throw ignoredDraftReply();throw error;}
+  finally{finish?.();}
+  if(ticket&&!acceptsDraftReply(ticket))throw ignoredDraftReply();
+  if(!r.ok){
+    const error=new Error(data.error||'请求失败');
+    error.status=r.status;
+    error.data=data;
+    if(project&&method==='PUT'&&url==='/api/projects/'+project.id&&savedVersionConflict(error)){
+     enterSaveConflict(project);
+     error.message=conflictMessage+'当前输入已保留，请查看已保存的内容。';
+    }
+    throw error;
+  }
+  return data;
+}
+function toast(message){if(!message)return;$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),4500);}
 let assetLibraryProjects=[];
 async function refresh(){state=await api('/api/state');assetLibraryProjects=state.projects;const labIds=new Set(state.projects.filter(p=>p.kind==='setsLab').map(p=>p.id));state.projects=state.projects.filter(p=>!labIds.has(p.id));state.jobs=state.jobs.filter(j=>!labIds.has(j.projectId));state.batches=state.batches.filter(b=>!labIds.has(b.projectId));state.config.imageModels=(state.config.imageModels||[]).filter(m=>!['gpt-image-2.6','gpt-image-2.5'].includes(m));}
 function asset(id){return state.assets.find(a=>a.id===id);}
@@ -394,7 +612,8 @@ function home(){return renderHome({config:state.config,settings:state.settings,m
   draft.freeTypes=input.selected.map(id=>{const t=catalog.find(t=>t.id===id);if(!t)throw Error('出图类型已变更，请刷新重试');return {...t,id:crypto.randomUUID(),typeId:id,count:1};});
   draft.mainCount=draft.freeTypes.filter(t=>t.outputKind==='main').length;draft.detailCount=draft.freeTypes.filter(t=>t.outputKind==='detail').length;draft.count=draft.mainCount+draft.detailCount;
  }
- markDirty();await save();if(input.files.length)await upload(input.files);else render();
+ markDirty();await save();if(input.files.length)await upload(input.files,true,'product',true);else render();
+ if(setsUploadBatch?.projectId===draft?.id&&setsUploadBatch?.failed)return;
  if(input.analyze)await runProductAnalysis('analyze');else toast('资料和参数已带入'+names[kind]+'，请核对后提交');
  }});}
 function projectList(list){return list.length?`<div class="project-list">${list.map(p=>`<button class="project-row" data-action="open-project" data-id="${p.id}"><img src="${asset(p.assetIds[0])?.url||'/files/sample-product'}" alt="商品缩略图"><div><strong>${esc(p.name)}</strong><p>${esc(p.product||'尚未填写商品')} · ${names[p.kind]} · ${p.cards.length} 张方案</p></div><span class="tag">${p.mode==='demo'?(p.analysisSource==='ai'||p.planSource==='ai'?'AI 文本 · 图片演示':'演示排版'):'真实图片模型'}</span><time>${date(p.updatedAt)}</time><span>↗</span></button>`).join('')}</div>`:empty('第一份灵感，等你开启','上传商品图片，开启属于自己的视觉企划。',btn('new-sets','新建商品企划','primary'));}
@@ -413,7 +632,7 @@ function temperatureField(p){const custom=customTemperatureProject===p.id;const 
 let customMaterialOpen=false;
 function materialField(p){const recommendations=(p.materialRecommendations||[]).filter(t=>p.assetIds.length===p.materialRecommendationAssetIds?.length&&p.assetIds.every((id,i)=>id===p.materialRecommendationAssetIds[i]));const names=[...new Set([...(p.material?[p.material]:[]),...recommendations.map(t=>t.name),...(!recommendations.length?(p.kind==='clothing'?['棉','亚麻','聚酯纤维','羊毛']:['钠钙玻璃','高硼硅']):[])])];const reason=recommendations.find(t=>t.name===p.material)?.reason;return field('材质（可选填）',`<select data-field="material" aria-label="材质（可选填）"><option value="" ${!p.material&&!customMaterialOpen?'selected':''}>不填写</option>${names.map(m=>`<option value="${esc(m)}" ${p.material===m&&!customMaterialOpen?'selected':''}>${esc(imageModelLabel(m))}</option>`).join('')}<option value="__custom__" ${customMaterialOpen?'selected':''}>自定义材质…</option></select>${customMaterialOpen?`<input class="custom-material-input" data-field="material" value="${esc(p.material||'')}" maxlength="80" placeholder="填写你确认的材质" aria-label="自定义材质">`:''}<small class="material-help">${p.material?(p.kind==='sets'?'已选材质会同步到具体参数。':'已选材质会同步到卖点和具体参数。'):recommendations.length?(p.kind==='sets'?'AI 常见材质建议，确认后写入具体参数。':'AI 常见材质建议，待你确认；选定后同步卖点和参数。'):'点击“AI帮写”，推荐这类产品常见的材质。'}${reason?'<br>'+esc(reason):''}</small>`);}
 function modelConnectionStatus(p,video){if(isSampleProject(p))return '<div class="mode-notice">✧ 示例素材使用本地演示，不调用模型。</div>';const s=state.settings,missing=[!s.textReady?'○ 文本接口待配置':'',!video&&!s.imageReady?'○ 图片接口待配置':''].filter(Boolean);return missing.length?`<div class="model-connection-status"><span>${missing.join('　')}</span><span>请联系管理员开通服务</span></div>`:'';}
-function prepareModelAction(action){const sample=isSampleProject(draft);if(action==='plan'){const quick=draft.executionMode==='quick';if(!sample&&!quick&&!state.settings.textReady)throw new Error('文本服务暂未就绪，请联系管理员');draft.textMode=sample?'demo':'live';}if(action==='generate'&&!sample&&!state.settings.imageReady)throw new Error('图片服务暂未就绪，请联系管理员');if(draft.kind==='sets'&&!draft.globalImageModel)draft.globalImageModel=planningImageModels(draft)[0]||'';draft.mode=sample?'demo':'live';markDirty();}
+function prepareModelAction(action){const sample=isSampleProject(draft);if(action==='plan'){const quick=draft.executionMode==='quick';if(!sample&&!quick&&!state.settings.textReady)throw new Error('文本服务暂未就绪，请联系管理员');draft.textMode=sample?'demo':'live';}if(action==='generate'&&!sample&&!state.settings.imageReady)throw new Error('图片服务暂未就绪，请联系管理员');if(draft.kind==='sets'&&!draft.globalImageModel)draft.globalImageModel=planningImageModels(draft)[0]||'';draft.mode=sample?'demo':'live';markDirty(false);}
 function usesTextAI(p){return p.textMode==='live'||((!p.textMode||p.textMode==='auto')&&state.settings.textReady&&p.assetIds.some(k=>asset(k)?.mime!=='image/svg+xml'));}
 function analysisLabel(){return '内容可手动编辑';}
 function briefPlatformNotice(p){
@@ -441,14 +660,163 @@ function productUnderstandingDetails(p){
 // Original sets visual presentation only. Native details and window controls never save.
 let setsVisualOpen=false;
 function setsDirection(p){return selectedDirection(p);}
-function setsVisualPanel(p){return '<section class="brief-section sets-visual-section" aria-label="视觉方向"><h3>视觉方向</h3><strong>'+esc(setsDirection(p)?.title||manualStyle(p).split('。')[0]||'尚未选择方向')+'</strong><div class="row">'+btn('open-sets-visual','查看方向与风格','outline')+btn('visual-analyze','探索方向','text-button')+'</div></section>';}
+function setsVisualPanel(p){
+  const selected=p.setsStrategy?.result.directions.find(row=>row.id===p.setsStrategy.selectedId);
+  return `<section class="brief-section sets-visual-section" aria-label="策略与视觉方向"><h3>策略与视觉方向</h3>
+    <strong>${esc(selected?.motivation||'尚未选定购买动机')}</strong>
+    ${setsDirection(p)?`<p>${esc(setsDirection(p).title)}</p>`:''}
+    <div class="row">${btn('open-sets-visual','查看策略与视觉方向','outline')}</div></section>`;
+}
+
+function purchaseAudienceOptions(project){
+  const {primaryId,secondaryId}=project.purchaseAudience||{};
+  const choices=(selected,excluded)=>(state.config.purchaseAudiences||[]).map(({id,name})=>
+    `<option value="${id}" ${selected===id?'selected':''} ${excluded===id?'disabled':''}>${esc(name)}</option>`).join('');
+  return `<section aria-label="八大人群"><h3>八大人群（可选）</h3>
+    <div class="two-cols">
+      ${field('主人群',`<select data-purchase-audience="primary"><option value="">未选</option>${choices(primaryId)}</select>`)}
+      ${field('次人群',`<select data-purchase-audience="secondary" ${primaryId?'':'disabled'}><option value="">未选</option>${choices(secondaryId,primaryId)}</select>`)}
+    </div></section>`;
+}
+
+function strategyDirectionFacts(strategy,direction){
+  const basis=strategy.version===2?direction.basis:(direction.basis||[]).flatMap(id=>{
+    const source=strategy.sources?.find(row=>row.id===id);
+    return source?.text&&['provided-description','explicit-selection','sku-provided'].includes(source.kind)?[source.text]:[];
+  });
+  return `<p><strong>商品依据</strong> ${basis.length?basis.map(esc).join('；'):'历史结果未保存简报原文引用'}</p>
+    <p><strong>使用情境</strong> ${esc(direction.occasion)}</p>
+    <p><strong>取舍</strong> ${esc(direction.tradeoff)}</p>`;
+}
+
+function strategyThemeAndUncertainties(strategy){
+  const uncertainties=strategy.uncertainties||[];
+  return `<p><strong>传播主题</strong> ${esc(strategy.theme)}</p>
+    ${uncertainties.length?`<p><strong>待验证事项</strong></p><ul>${uncertainties.map(value=>{
+      if(typeof value==='string')return `<li>${esc(value)}</li>`;
+      const directions=(value.directionIds||[]).map(id=>strategy.directions.find(row=>row.id===id)?.motivation).filter(Boolean);
+      return `<li>${esc(value.text)}${directions.length?`<p>影响的购买动机 · ${directions.map(esc).join('；')}</p>`:''}<p>${esc(value.impact)}</p></li>`;
+    }).join('')}</ul>`:''}`;
+}
+
+const strategyGeneratingProjects=new Set();
+function updateStrategyLoading(){
+ const loading=!!draft&&strategyGeneratingProjects.has(draft.id);
+ document.querySelectorAll('.sets-strategy-options').forEach(section=>{
+  section.querySelector('[data-strategy-idle]').hidden=loading;
+  section.querySelector('[data-strategy-loading]').hidden=!loading;
+  section.setAttribute('aria-busy',String(loading));
+  section.querySelectorAll('[data-action="generate-sets-strategy"]').forEach(button=>{
+   button.classList.toggle('is-strategy-generating',loading);
+   button.textContent=loading?'生成中…':draft?.setsStrategy?'重新生成策略文案':'生成策略文案';
+   button.disabled=hasSaveConflict()||loading||busy||projectAnalysisRunning(draft.id)||preparingServerContent();
+  });
+ });
+}
+function setsStrategyOptions(p){
+  const strategy=p.setsStrategy;
+  const selectedDirection=strategy?.result?.directions.find(direction=>direction.id===strategy.selectedId);
+  return `<section class="sets-strategy-options" aria-label="策略文案"><h3>策略文案</h3>
+    <div data-strategy-loading hidden><div class="sets-strategy-loading-box" role="status"><span class="sets-strategy-spinner" aria-hidden="true"></span><span>正在生成 3 条策略文案，请稍候</span></div><p class="sets-strategy-loading-help">生成完成后，可在上方选择一条购买动机。</p>${btn('generate-sets-strategy','生成中…','outline is-strategy-generating','disabled')}</div>
+    <div data-strategy-idle><details class="sets-strategy-choices" ${selectedDirection&&!strategy.needsReview?'':'open'}><summary>${selectedDirection?'已选购买动机 · '+esc(selectedDirection.motivation):'选择购买动机'}<span>${selectedDirection?'展开更换':'查看方案'}</span></summary>
+    <p>先选定一个购买动机，三个视觉方向会围绕它展开。</p>
+    ${btn('generate-sets-strategy',strategy?'重新生成策略文案':'生成策略文案','outline')}
+    <p role="status" data-sets-review="strategy" ${strategy?.needsReview?'':'hidden'}>策略文案待更新。以下为上次结果，仅供查看。</p>
+    ${strategy?.result.directions.map((direction,index)=>{
+      const selected=direction.id===strategy.selectedId;
+      const recommended=direction.id===strategy.result.selectedId;
+      return `<article class="sets-strategy-card ${selected?'is-selected':''}"><div class="sets-strategy-card-meta"><span>方案 ${index+1}</span>${selected?'<span class="sets-strategy-badge">已选用</span>':recommended?'<span class="sets-strategy-badge">AI 推荐 · 待验证</span>':''}</div><h4>${esc(direction.motivation)}</h4><details class="sets-strategy-facts"><summary>查看分析依据</summary>
+        ${strategyDirectionFacts(strategy.result,direction)}
+        ${recommended?`<p><strong>推荐理由（待验证）</strong> ${esc(strategy.result.selectionReason)}</p>`:''}
+        </details>${btn('choose-sets-strategy',selected?'已选购买动机':'选用此购买动机','outline',`data-id="${esc(direction.id)}" aria-pressed="${selected}" ${selected||strategy.needsReview?'disabled':''}`)}</article>`;
+    }).join('')||''}
+    ${strategy?'<details class="sets-strategy-notes"><summary>传播主题与待验证事项</summary>'+strategyThemeAndUncertainties(strategy.result)+'</details>':String()}</details></div></section>`;
+}
+
+async function runSetsStrategy(action, selectedId){
+ requireResolvedConflict();
+  if(!draft||draft.kind!=='sets'||busy||projectAnalysisRunning(draft.id))return;
+  const generatingProjectId=action==='strategy'?draft.id:null;
+  if(generatingProjectId)strategyGeneratingProjects.add(generatingProjectId);
+  let resultAccepted=false;
+  let originalError=null;
+  const savedPageIssue='策略结果已保存，页面显示异常，请刷新确认。等待期间新增的本地修改不一定已保存。';
+  try{
+    await withBusy(async()=>{
+      const project=draft,replyTicket=currentDraftTicket();
+      try{
+        await save();
+        if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+        const result=await api(`/api/projects/${project.id}/${action}`,'POST',{updatedAt:project.updatedAt,selectedId});
+        if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+        const isRecord=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+        if(!isRecord(result)||result.id!==project.id){
+          const error=new Error('返回数据异常，请刷新确认保存结果');
+          error.responseInvalid=true;
+          throw error;
+        }
+        resultAccepted=true;
+        try{
+          const index=state.projects.findIndex(row=>row.id===result.id);
+          if(index>=0)state.projects[index]=result;
+          if(draft!==project||hasSaveConflict(project))return;
+          if(dirty){
+            project.updatedAt=result.updatedAt;
+            project.setsStrategy=result.setsStrategy;
+            await save();
+            render();
+            return;
+          }
+          draft=result;
+          render();
+          toast(action==='strategy'?'策略文案已生成，请选定购买动机':'购买动机已选定，可以探索视觉方向');
+        }catch(uiError){
+          try{toast(savedPageIssue);}catch{}
+        }
+      }catch(e){
+        if(isIgnoredDraftReply(e)||!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+        if(!resultAccepted)originalError=e;
+        const saved=e.data?.project;
+        if(!resultAccepted&&e.data?.retainedStrategy&&saved?.id===project.id){
+          try{
+            const index=state.projects.findIndex(row=>row.id===saved.id);
+            if(index>=0)state.projects[index]=saved;
+            if(draft===project){
+              draft.setsStrategy=saved.setsStrategy;
+              render();
+            }
+          }catch{}
+        }
+        throw e;
+      }
+    });
+  }catch(e){
+    if(isIgnoredDraftReply(e))return;
+    if(resultAccepted){
+      try{toast(savedPageIssue);}catch{}
+      return;
+    }
+    throw originalError||e;
+  }finally{
+    if(generatingProjectId)strategyGeneratingProjects.delete(generatingProjectId);
+    updateStrategyLoading();
+  }
+}
 function setsGuidance(p){return '<section class="sets-guidance"><h3>统一指导</h3><strong>'+esc(setsDirection(p)?.title||'尚未选择方向')+'</strong><p class="sets-guidance-points">'+esc(manualStyle(p)||setsDirection(p)?.visualHook||p.globalVisualDirection||'尚无风格要点')+'</p><details><summary>查看完整风格与整套指导</summary><div class="sets-guidance-full"><p>'+esc(manualStyle(p)||'尚无手动风格')+'</p><p>'+esc(p.globalVisualDirection||'尚无整套指导')+'</p></div></details></section>';}
-function setsVisualDrawer(p){return '<button class="plan-drawer-tab sets-visual-tab" data-action="open-sets-visual" aria-expanded="'+setsVisualOpen+'">✣<span>视觉方向</span></button><aside class="plan-drawer sets-visual-drawer '+(setsVisualOpen?'is-open':'')+'" '+(setsVisualOpen?'':'hidden')+' aria-label="视觉方向窗口"><header class="plan-drawer-header"><div><h2>视觉方向</h2><p>探索结果与风格编辑</p></div>'+btn('close-sets-visual','×','text-button','aria-label="关闭视觉方向"')+'</header><div class="plan-drawer-scroll">'+(projectAnalysisRunning(p.id)?'<p role="status">正在探索，请稍候…</p>':'')+btn('visual-analyze','探索三个视觉方向','outline')+'<div class="sets-direction-results">'+(p.styleDirections||[]).map(d=>'<article><h3>'+esc(d.title)+'</h3>'+setsDirectionDetails(d)+btn('choose-direction',p.selectedStyleDirectionId===directionId(d)?(p.selectedStyleDirection?.needsReview?'重新确认方向':'已选中'):'选用此方向','outline','data-id="'+esc(directionId(d))+'"')+'</article>').join('')+'</div><details><summary>预设与自定义风格</summary><div class="style-options">'+state.config.styles.map(v=>btn('choose-style',esc(v),'style-option '+(manualStyle(p)===v?'chosen':''),'data-style="'+esc(v)+'"')).join('')+'</div>'+field('风格描述（可编辑）','<textarea data-field="style" rows="5">'+esc(manualStyle(p))+'</textarea>')+'</details></div></aside>';}
+function setsVisualChoices(p){
+ const selected=(p.styleDirections||[]).find(d=>directionId(d)===p.selectedStyleDirectionId);
+ const current=selected&&!p.setsVisualNeedsReview&&!p.selectedStyleDirection?.needsReview;
+ return `<details class="sets-strategy-choices sets-visual-choices" ${current?'':'open'}><summary>${selected?'已选视觉方向 · '+esc(selected.title):'探索视觉方向'}<span>${selected?'展开更换':'展开探索与选择'}</span></summary>
+ ${btn('visual-analyze','探索三个视觉方向','outline',p.setsStrategy?.selectedId&&!p.setsStrategy.needsReview?'':'disabled')}
+ <div class="sets-direction-results"><p role="status" data-sets-review="visual" ${p.setsVisualNeedsReview?'':'hidden'}>视觉方向待更新。以下为上次结果，仅供查看。</p>
+ ${(p.styleDirections||[]).map(d=>'<article><h3>'+esc(d.title)+'</h3>'+setsDirectionDetails(d)+btn('choose-direction',p.selectedStyleDirectionId===directionId(d)?(p.selectedStyleDirection?.needsReview?'重新确认方向':'已选中'):'选用此方向','outline','data-id="'+esc(directionId(d))+'" '+(p.setsVisualNeedsReview?'disabled':''))+'</article>').join('')}</div></details>`;
+}
+function setsVisualDrawer(p){return '<button class="plan-drawer-tab sets-visual-tab" data-action="open-sets-visual" aria-expanded="'+setsVisualOpen+'">✣<span>策略与视觉方向</span></button><aside class="plan-drawer sets-visual-drawer '+(setsVisualOpen?'is-open':'')+'" '+(setsVisualOpen?'':'hidden')+' aria-label="策略与视觉方向"><header class="plan-drawer-header"><div><h2>策略与视觉方向</h2><p>选定购买动机后探索三个视觉方向</p></div>'+btn('close-sets-visual','×','text-button','aria-label="关闭视觉方向"')+'</header><div class="plan-drawer-scroll">'+(projectAnalysisRunning(p.id)?'<p role="status">正在探索，请稍候…</p>':'')+setsStrategyOptions(p)+setsVisualChoices(p)+(p.unappliedVisualResult?'<section aria-label="待核对视觉结果"><h3>上次视觉结果（资料已变化）</h3><p>'+esc(p.unappliedVisualResult.reason)+'</p>'+p.unappliedVisualResult.styleDirections.map(d=>'<article><h3>'+esc(d.title)+'</h3>'+setsDirectionDetails(d)+'</article>').join('')+'</section>':'')+'<details open><summary>自定义风格</summary>'+field('风格描述（可编辑）','<textarea data-field="style" rows="5">'+esc(manualStyle(p))+'</textarea>')+'</details><div data-server-content-host>'+serverContentPanel(p)+'</div></div></aside>';}
 function setsDirectionDetails(direction){const row=directionForDisplay(direction);return '<details><summary>查看方向详情</summary><dl>'+Object.entries(directionFields).map(([key,label])=>'<dt>'+esc(label)+'</dt><dd>'+esc(row[key])+'</dd>').join('')+'</dl></details>';}
 function styleExploration(p){return `<div class="row spread"><h3 class="small-title workflow-step-title"><b class="workflow-step-number">2</b>视觉探索</h3><div class="row">${btn('visual-analyze','AI帮写','text-button')}${btn('visual-monitor','耗时监控','text-button')}</div></div><p class="muted">按需推荐视觉方向，不影响直接生成套图方案；选中后才作为策划参考。</p>${p.styleDirections?.length?`<div class="style-options ai-style-options" aria-label="AI 视觉方向">${p.styleDirections.map((d,i)=>`<button data-action="choose-direction" data-id="${esc(d.id)}" class="style-option ${p.selectedStyleDirectionId===d.id?'chosen':''}" aria-pressed="${p.selectedStyleDirectionId===d.id}"><i style="background:${['#9baa91','#d9b99a','#99b2c4'][i%3]}"></i><span>${esc(d.title)}</span></button>`).join('')}</div>`:''}`;}
 let monitorKind='analyze';
 function monitorData(){return draft?analysisRuns.get(draft.id+':'+monitorKind)||draft[monitorKind==='visual'?'visualTiming':'analysisTiming']:null;}
-function monitorContent(){const t=monitorData();if(!t)return '<p class="muted">暂无计时记录。下次点击 AI帮写后，会自动显示实时耗时。</p>';const running=t.status==='running';return `<div class="analysis-clock">${seconds(running?performance.now()-t.clockStart:t.totalMs??t.durationMs)}</div><p>${running?'AI帮写进行中':t.status==='failed'?'本次未完成':'AI帮写已完成'}</p><dl class="monitor-details"><dt>开始时间</dt><dd>${esc(new Date(t.startedAt).toLocaleString('zh-CN'))}</dd><dt>模型</dt><dd>${esc(t.model||state.settings.textModel)}</dd><dt>当前阶段</dt><dd>${esc(t.phase||(running?'等待模型返回':t.status==='failed'?'请求失败':'结果已保存'))}</dd>${!running&&Number.isFinite(t.durationMs)?`<dt>服务端识图与解析</dt><dd>${seconds(t.durationMs)}</dd>`:''}${t.error?`<dt>错误信息</dt><dd>${esc(t.error)}</dd>`:''}</dl><p class="muted">实时总耗时从点击 AI帮写开始，包含保存资料、请求及结果回填。服务端耗时包含图片准备、模型请求和结果解析，不代表模型内部纯推理时间。刷新后保留最近一次服务端记录。</p>`;}
+function monitorContent(){const t=monitorData();if(!t)return '<p class="muted">暂无计时记录。下次点击 AI帮写后，会自动显示实时耗时。</p>';const running=t.status==='running';return `<div class="analysis-clock">${seconds(running?performance.now()-t.clockStart:t.totalMs??t.durationMs)}</div><p>${esc(t.status==='unknown'?'结果待确认':running?'AI帮写进行中':t.status==='failed'?'本次未完成':t.source==='manual'?(t.phase||'当前为手动资料模式，原有商品资料已保留。'):'AI帮写已完成')}</p><dl class="monitor-details"><dt>开始时间</dt><dd>${esc(new Date(t.startedAt).toLocaleString('zh-CN'))}</dd><dt>模型</dt><dd>${esc(t.model||state.settings.textModel)}</dd><dt>当前阶段</dt><dd>${esc(t.phase||(running?'等待模型返回':t.status==='failed'?'请求失败':'结果已保存'))}</dd>${!running&&Number.isFinite(t.durationMs)?`<dt>服务端识图与解析</dt><dd>${seconds(t.durationMs)}</dd>`:''}${t.error?`<dt>错误信息</dt><dd>${esc(t.error)}</dd>`:''}${t.uiErrorDetail?`<dt>页面异常详情</dt><dd>${esc(t.uiErrorDetail)}</dd>`:''}</dl><p class="muted">实时总耗时从点击 AI帮写开始，包含保存资料、请求及结果回填。服务端耗时包含图片准备、模型请求和结果解析，不代表模型内部纯推理时间。刷新后保留最近一次服务端记录。</p>`;}
 function projectAnalysisRunning(id){return ['analyze','visual'].some(kind=>analysisRuns.get(id+':'+kind)?.status==='running');}
 function analysisReturnProject(kind){const runs=[...analysisRuns.values()].filter(r=>r.projectKind===kind&&(r.status==='running'||!r.seen)).sort((a,b)=>b.clockStart-a.clockStart);return runs.map(r=>state.projects.find(p=>p.id===r.projectId)).find(Boolean);}
 function updateAnalysisNotice(){
@@ -461,32 +829,157 @@ function updateAnalysisNotice(){
  const [key,run]=entry,kind=key.endsWith(':visual')?'visual':'analyze';
  if(!notice){notice=document.createElement('div');notice.id='ai-analysis-notice';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');document.body.appendChild(notice);}
  const label=(names[run.projectKind]||'')+(run.product?' · '+run.product:'');
- const message=(label?label+' · ':'')+(running?(kind==='visual'?'AI正在分析视觉方向，请稍候…':'AI正在分析核心卖点，请稍候…'):run.status==='failed'?'AI帮写未完成':'AI帮写已完成');
+ const message=(label?label+' · ':'')+(run.status==='unknown'?'结果待确认':running?(kind==='visual'?'AI正在分析视觉方向，请稍候…':'AI正在分析核心卖点，请稍候…'):run.status==='failed'?'AI帮写未完成':run.source==='manual'?(run.phase||'当前为手动资料模式，原有商品资料已保留。'):'AI帮写已完成');
  const signature=key+':'+run.status+':'+message;
  if(notice.dataset.message!==signature){notice.dataset.message=signature;notice.innerHTML=(running?'<span class="ai-analysis-spinner" aria-hidden="true"></span>':'')+'<span>'+esc(message)+'</span>'+(run.projectKind&&run.projectId!==draft?.id?'<button data-action="view-analysis" data-id="'+esc(run.projectId)+'">'+(running?'查看进度':'点击查看')+'</button>':'')+(!running?'<button data-action="dismiss-analysis" data-key="'+esc(key)+'" aria-label="关闭分析提示">×</button>':'');}
 }
+// Track saves and visual merges by editing object, without adding persisted versions.
+const pendingDraftSaves=new WeakMap();
+const appliedVisualResults=new WeakMap();
+function visualInputSnapshot(p){
+ return JSON.stringify({
+  kind:p.kind,product:p.product||'',brief:p.brief||'',material:p.material||'',temperatureRange:p.temperatureRange||'',
+  market:p.market,platform:p.platform,language:p.language,
+  images:(p.assetIds||[]).map(id=>({id,purpose:p.assetPurposes?.[id]||'product'})),multiSku:!!p.multiSku,
+  skus:p.multiSku?(p.skus||[]).map(s=>({id:s.id,name:s.name,assetIds:s.assetIds,specs:s.specs,material:s.material,temperatureRange:s.temperatureRange})):[],
+  style:p.style||'',selectedStyleDirectionId:p.selectedStyleDirectionId,closed:!!p.workspaceClosed,reset:!!p.workspaceReset,
+  setsConfirmation:p.setsConfirmation,styleManual:p.styleManual,selectedStyleDirection:p.selectedStyleDirection,
+  directionSetId:p.directionSetId,planningStatus:p.planningStatus,styleDirections:p.styleDirections,textMode:p.textMode,
+  setsStrategy:p.setsStrategy,purchaseAudience:p.purchaseAudience,evidenceSellingPoints:p.evidenceSellingPoints,
+  userRequirements:p.userRequirements,manualTheme:p.manualTheme,confirmedSpecs:p.confirmedSpecs||[]
+ });
+}
+function mergeVisualSuccess(project,inputSnapshot,saved){
+ if(draft!==project||!draftLifecycle.active(project))return;
+ const applicable=!dirty&&!pendingDraftSaves.get(project)&&visualInputSnapshot(project)===inputSnapshot;
+ appliedVisualResults.set(project,{});
+ if(applicable){
+  for(const key of ['directionSetId','styleDirections','unappliedVisualResult','selectedStyleDirectionId','selectedStyleDirection','setsVisualNeedsReview','setsPlanNeedsReview','visualAssetIds','visualSource','visualTiming'])project[key]=saved[key];
+  project.updatedAt=saved.updatedAt;
+ }else{
+  project.unappliedVisualResult={directionSetId:saved.directionSetId,styleDirections:saved.styleDirections,needsReview:true,
+   completedAt:saved.visualTiming?.completedAt,reason:'生成期间本地资料有修改或保存尚未完成，本次结果保留供查看，不能直接用于策划。'};
+  project.setsVisualNeedsReview=true;
+ }
+ return applicable;
+}
+function mergeRetainedVisual(project,data){
+ if(!draftLifecycle.active(project))return false;
+ if(data?.retainedVisual!==true||data.projectId!==project.id||!Array.isArray(data.unappliedVisualResult?.styleDirections))return false;
+ if(draft===project){
+  appliedVisualResults.set(project,{});
+  project.unappliedVisualResult=data.unappliedVisualResult;
+ }
+ const row=state.projects.find(p=>p.id===project.id);
+ if(row&&row!==project)row.unappliedVisualResult=data.unappliedVisualResult;
+ return true;
+}
 async function runProductAnalysis(kind){
+ requireResolvedConflict();
  if(!draft||projectAnalysisRunning(draft.id))return;
- if(!state.settings.textReady)throw new Error('文本服务暂未就绪，请联系管理员');
+ if(kind==='visual'?!state.settings.visualTextReady:!state.settings.textReady)throw new Error(kind==='visual'?'视觉方向服务暂未就绪，请联系管理员':'文本服务暂未就绪，请联系管理员');
  if(!draft.assetIds.some(k=>asset(k)?.source==='upload'))throw new Error('请先上传真实商品图片，再使用 AI帮写');
- const original=draft,projectId=original.id;
+ const original=draft,projectId=original.id,replyTicket=currentDraftTicket();
+ const setsVisual=kind==='visual'&&original.kind==='sets';
+ let visualSnapshot,visualApplicable=true;
  const run={projectId,projectKind:original.kind,product:original.product,status:'running',startedAt:new Date().toISOString(),clockStart:performance.now(),model:state.settings.textModel,phase:'正在保存资料',seen:false};
  analysisRuns.set(projectId+':'+kind,run);monitorKind=kind;
+let resultAccepted=false;
+const manualMessage='当前为手动资料模式，原有商品资料已保留。切换 AI 识图后可读取商品图片。';
+const notePageIssue=error=>{
+ const detail=error instanceof Error?error.message:String(error??'');
+ if(detail)run.uiErrorDetail=detail;
+ if(analysisRuns.get(projectId+':'+kind)!==run)return;
+ run.phase='结果已保存，页面显示异常，请刷新页面';
+ try{toast(run.phase);}catch{}
+};
+try{
+ original.textMode='live';markDirty(false);await save();if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();updateBadges();
+ run.phase='图片提交与模型分析中';
+ if(setsVisual)visualSnapshot=visualInputSnapshot(original);
+ const v=await api('/api/projects/'+projectId+'/'+kind,'POST',{});
+ if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+ const isRecord=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
+ const responseValid=isRecord(v)
+  &&(v.source==='ai'||v.source==='manual')
+  &&(v.source!=='ai'||(isRecord(v.project)&&v.project.id===projectId));
+ if(!responseValid){
+  const error=new Error('返回数据异常，请刷新确认保存结果');
+  error.responseInvalid=true;
+  throw error;
+ }
+ resultAccepted=true;
+ run.status='succeeded';
+ run.source=v.source;
+ run.phase=v.source==='manual'?(typeof v.message==='string'&&v.message.trim()?v.message:manualMessage):'结果已保存';
+ run.totalMs=performance.now()-run.clockStart;
+ run.completedAt=new Date().toISOString();
  try{
-  original.textMode='live';markDirty();await save();updateBadges();
-  run.phase='图片提交与模型分析中';
-  const v=await api('/api/projects/'+projectId+'/'+kind,'POST',{});
-  run.phase='结果回填与保存';
   if(v.source==='ai'){
-   run.durationMs=v.project[kind==='visual'?'visualTiming':'analysisTiming']?.durationMs;
-   // Only replace the source workspace, never the module opened while waiting.
-   await refresh();
-   if(draft?.id===projectId&&!dirty){draft=v.project;dirty=false;}
+   const timing=v.project?.[kind==='visual'?'visualTiming':'analysisTiming'];
+   run.durationMs=timing?.durationMs;
+   if(timing?.model)run.model=timing.model;
+   if(setsVisual)visualApplicable=mergeVisualSuccess(original,visualSnapshot,v.project);
+   else if(draft?.id===projectId&&!dirty&&!hasSaveConflict(original)){draft=v.project;dirty=false;}
   }
-  run.status='succeeded';run.phase='结果已保存';run.totalMs=performance.now()-run.clockStart;run.completedAt=new Date().toISOString();
-  if(draft?.id===projectId){run.seen=true;render();toast((kind==='visual'?'视觉方向已生成':'AI帮写完成')+'，用时 '+seconds(run.totalMs)+(kind==='visual'?'，请选择视觉方向':'，五项商品资料已保存'));}
- }catch(e){run.status='failed';run.error=e.message;run.phase='请求失败';run.totalMs=performance.now()-run.clockStart;if(draft?.id===projectId){run.seen=true;toast((kind==='visual'?'视觉方向分析未完成：':'AI帮写未完成：')+e.message);}}
- finally{updateBadges();}
+  if(draft?.id===projectId){
+   run.seen=true;
+   render();
+   toast(v.source==='manual'
+    ?run.phase
+    :setsVisual&&visualApplicable===false?'视觉结果已保存，本地资料或保存状态已变化，请刷新核对后使用。'
+    :(kind==='visual'?'视觉方向已生成':'AI帮写完成')+'，用时 '+seconds(run.totalMs)+(kind==='visual'?'，请选择视觉方向':'，五项商品资料已保存'));
+  }
+  updateBadges();
+ }catch(uiError){
+  notePageIssue(uiError);
+ }
+ if(v.source==='ai'){
+  try{
+   await refresh();
+  }catch(refreshError){
+   run.refreshError=refreshError.message;
+   if(analysisRuns.get(projectId+':'+kind)===run)run.phase='结果已保存，页面刷新失败';
+  }
+  try{
+   if(draft?.id===projectId)render();
+  }catch(uiError){
+   notePageIssue(uiError);
+  }
+ }
+}catch(e){
+ if(isIgnoredDraftReply(e)||!acceptsDraftReply(replyTicket)){run.status='unknown';run.seen=true;return;}
+ if(!resultAccepted&&e.responseInvalid){
+  run.responseInvalid=true;
+  run.status='unknown';
+  run.phase='返回数据异常，请刷新确认保存结果';
+  run.responseError=e.message;
+  run.totalMs=performance.now()-run.clockStart;
+  run.completedAt=new Date().toISOString();
+  if(draft?.id===projectId){run.seen=true;toast(run.phase);}
+ }else if(!resultAccepted){
+  if(setsVisual){
+   try{if(mergeRetainedVisual(original,e.data)&&draft===original)render();}catch{}
+  }else if(kind==='visual'&&draft===original){try{await save();const latest=await api('/api/projects/'+projectId);if(acceptsDraftReply(replyTicket)&&!dirty){draft=latest;render();}}catch{}}
+  run.status='failed';run.error=e.message;run.phase='请求失败';run.totalMs=performance.now()-run.clockStart;
+  if(draft?.id===projectId){run.seen=true;toast((kind==='visual'?'视觉方向分析未完成：':'AI帮写未完成：')+e.message);}
+ }else{
+  notePageIssue(e);
+ }
+}finally{
+ if(!acceptsDraftReply(replyTicket)){if(!resultAccepted){run.status='unknown';run.seen=true;}}
+ else try{
+  updateBadges();
+ }catch(uiError){
+  if(resultAccepted){
+   notePageIssue(uiError);
+  }else{
+   run.uiErrorDetail=
+    uiError instanceof Error?uiError.message:String(uiError);
+  }
+ }
+}
+
 }
 
 function updateMonitor(){if(workspaceSuspended||location.hash.split('/')[0]==='#sets-lab')return;updateAnalysisNotice();for(const kind of ['analyze','visual']){const b=document.querySelector('[data-action="'+(kind==='visual'?'visual-monitor':'analysis-monitor')+'"]');const t=draft?(analysisRuns.get(draft.id+':'+kind)||draft[kind==='visual'?'visualTiming':'analysisTiming']):null;if(b)b.textContent=t?.status==='running'?'耗时 '+seconds(performance.now()-t.clockStart):t?'耗时 '+seconds(t.totalMs??t.durationMs):'耗时监控';}const panel=$('#analysis-monitor-content');if(panel)panel.innerHTML=monitorContent();}
@@ -504,9 +997,7 @@ function closeTypePicker(){document.querySelector('#type-picker')?.remove();docu
 document.addEventListener('keydown',e=>{if(planDrawerOpen&&e.key==='Escape'){planDrawerOpen=false;render();document.querySelector('.plan-drawer-tab')?.focus();}if(pickerItems&&e.key==='Escape'){e.preventDefault();closeTypePicker();}});
 function planningCounts(p){if(p.kind==='single')return {main:1,detail:0};const empty=p.mainCount===0&&p.detailCount===0;return {main:Math.max(0,Math.min(22,empty?1:p.mainCount??1)),detail:Math.max(3,Math.min(25,p.detailCount??3))};}
 function applyPlanningCounts(){const {main,detail}=planningCounts(draft);draft.mainCount=main;draft.detailCount=Math.min(detail,25-main);draft.count=draft.mainCount+draft.detailCount;}
-function checksControls(p){if(p.kind!=='sets')return '';return '<div class="field"><label class="check"><input type="checkbox" data-field="researchEnabled" '+(p.researchEnabled!==false?'checked':'')+'>策划前参考电商商品图片（最多3例）</label><label class="check"><input type="checkbox" data-field="visualReviewEnabled" '+(p.visualReviewEnabled!==false?'checked':'')+'>生成后检查图片（每图一次文本模型调用）</label><small>联网将分析电商商品图片，新增一次文本模型调用；检查后由你决定是否改图。</small><div class="row">'+btn('research','检索参考','text-button')+(p.webResearch?btn('view-research','查看电商案例','text-button'):'')+'</div><details><summary>指定电商参考链接（选填）</summary><textarea data-field="researchLinks" rows="3" maxlength="3000" placeholder="最多3个商品或类目链接，每行一个；留空自动检索">'+esc(p.researchLinks||'')+'</textarea><small>仅支持当前市场白名单：大陆淘宝/1688，北美 Amazon.com，欧洲 Amazon.co.uk；登录或访问受限会记录失败。</small></details></div>';}
 function visualReviewButton(j){return (j.status==='succeeded'&&j.mode==='live'&&state.projects.find(p=>p.id===j.projectId)?.kind==='sets'?btn('visual-review',j.visualReview?.status==='running'?'检查中…':j.visualReview?.status==='succeeded'?'查看检查':j.visualReview?.status==='failed'?'重试检查':'成图检查','text-button','data-id="'+j.id+'" '+(j.visualReview?.status==='running'?'disabled':'')):'');}
-function showResearch(p){const r=p.webResearch;if(!r)return;const current=r.scope==='commerce-images';modal('<h2>电商商品案例</h2><p>'+esc(!current?'这是旧版文字摘要，不能作为电商图片参考，请重新检索。':r.status==='succeeded'?'已实际读取并分析以下电商商品图片。列表主图不代表完整详情页，未验证销量或设计质量。':'本轮未形成有效案例：'+r.error)+'</p><p>'+esc((r.queries?.length?r.queries:[r.query]).join(' → '))+' · '+esc(r.checkedAt)+(r.cached?' · 7日内缓存':'')+'</p>'+(current?r.sources.map((x,i)=>'<article class="review-issue">'+(x.imageFile?'<img class="commerce-reference-image" src="/api/projects/'+esc(p.id)+'/research-image/'+i+'" alt="电商案例：'+esc(x.title)+'">':'')+'<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">'+esc(x.title)+'</a><p>'+esc(x.platform)+' · '+(x.imageScope==='listing-main-image'?'商品列表主图':'商品页图片')+'</p>'+(x.analysis?'<p><strong>可见画面：</strong>'+esc(x.analysis.observation)+'</p><p><strong>营销表达：</strong>'+esc(x.analysis.marketing)+'</p><p><strong>借鉴与避开：</strong>'+esc(x.analysis.takeaway)+'</p>':'<p>未完成图片分析，不用于策划。</p>')+'</article>').join(''):'')+(current&&r.failures?.length?'<details><summary>未能读取的来源（'+r.failures.length+'）</summary>'+r.failures.map(x=>'<p>'+esc(x.url)+'<br>'+esc(x.error)+'</p>').join('')+'</details>':''));}
 function showVisualReview(j){const r=j.visualReview;const labels={fidelity:'商品还原',focus:'视觉焦点',color:'配色与材质',composition:'构图与使用关系',typography:'字体与阅读',theme:'主题表达'};modal('<h2>成图检查</h2><div class="review-images">'+[j.resultId,...r.referenceAssetIds].map((id,i)=>{const a=asset(id);return a?'<figure><img src="'+esc(a.url)+'" alt="'+(i?'商品参考图':'生成结果')+'"><figcaption>'+(i?'商品参考图':'生成结果')+'</figcaption></figure>':'';}).join('')+'</div><p>对照本次生成图与商品参考图；模型判断供人工复核，不会自动重画。</p><h3>'+esc({acceptable:'整体可用',needs_revision:'建议修改',uncertain:'尚不能确定'}[r.verdict])+'</h3><p>'+esc(r.summary)+'</p>'+r.dimensions.map(d=>'<p><strong>'+labels[d.key]+' · '+({pass:'通过',concern:'需留意',uncertain:'无法确认'}[d.status])+'</strong><br>'+esc(d.evidence)+'</p>').join('')+r.issues.map(i=>'<article class="review-issue"><strong>'+esc(i.location)+' · '+(i.severity==='major'?'主要问题':'细节问题')+'</strong><p>'+esc(i.problem)+'</p><p>建议：'+esc(i.suggestion)+'</p></article>').join('')+'<h3>建议修改要求</h3>'+((r.resultId===j.resultId&&r.suggestedEdit&&(r.verdict==='needs_revision'||r.issues.length>0))?btn('apply-visual-review','按建议修改','primary',`data-id="${j.id}"`):'')+'<p class="muted">带入修改要求后可编辑，再点击生成修改版；将消耗一次图片生成额度。</p><textarea rows="7" readonly aria-label="建议修改要求">'+esc(r.suggestedEdit)+'</textarea><small>已对照 '+r.referenceAssetIds.length+' 张商品图'+(r.omittedReferenceCount?'，其余参考图未送审':'')+' · '+esc(r.completedAt)+'</small>');}
 const setsModelOrder=['gpt-image-2.5-sunburst','gpt-image-2.6-sunburst','gpt-image-2.6-flare','gpt-image-2.5-flare','gpt-image-2'];
 function planningImageModels(p){
@@ -514,7 +1005,7 @@ function planningImageModels(p){
  if(p.kind!=='sets')return models;
  return [...setsModelOrder.filter(model=>models.includes(model)),...models.filter(model=>!setsModelOrder.includes(model))];
 }
-function planningControls(p){if(p.kind==='aplus')return aplusControls(p);if(p.kind==='video')return '';const mode=p.planningMode||(p.kind==='sets'?'free':'smart'),{main,detail}=planningCounts(p);const models=planningImageModels(p);const selected=p.globalImageModel||(p.kind==='sets'?(models.includes(state.settings.imageModel)?state.settings.imageModel:models[0]):'');return `<section class="planning-box"><h3 class="workflow-step-title"><b class="workflow-step-number">4</b>出图规划方向</h3><div class="planning-tabs" role="group" aria-label="组图方式">${[['smart','♙','智能组图'],['free','ϟ','自由组合'],['category','▦','品类模板']].map(([key,icon,label])=>`<button data-action="planning-tab" data-value="${key}" class="${mode===key?'active':''}" aria-pressed="${mode===key}"><span>${icon}</span>${label}</button>`).join('')}</div><div class="planning-grid"><label><span>模型</span><select data-field="globalImageModel" aria-label="图片模型" ${!models.length&&p.kind==='sets'?'disabled':''}>${p.kind==='sets'?'<button><selectedcontent></selectedcontent></button>':''}${p.kind!=='sets'?'<option value="">跟随全局模型</option>':models.length?'':'<option value="">暂无可用模型</option>'}${models.map(m=>`<option value="${esc(m)}" ${selected===m?'selected':''}>${esc(imageModelLabel(m))}</option>`).join('')}</select></label><label><span>分辨率</span><select data-field="resolution" aria-label="输出分辨率">${['1K','2K','4K'].map(r=>`<option ${(p.resolution||'1K')===r?'selected':''}>${r}</option>`).join('')}</select></label><label><span>主图</span>${select('mainRatio',state.config.ratios,p.mainRatio||p.ratio||'1:1')}</label><label><span>详情页</span>${select('detailRatio',state.config.ratios,p.detailRatio||'3:4')}</label></div>${mode==='free'?freeTypeSelection(p):`<div class="planning-counts">${[['mainCount','▣','主图数量',main],['detailCount','▤','详情页数量',detail]].map(([key,icon,label,value])=>`<div class="planning-counter"><span class="counter-icon ${key==='detailCount'?'detail':''}">${icon}</span><strong>${label}</strong><div class="counter-controls"><button data-action="planning-count" data-key="${key}" data-delta="-1" aria-label="减少${label}" ${value<=(key==='detailCount'&&p.kind!=='single'?3:0)?'disabled':''}>−</button><input type="number" data-field="${key}" min="${key==='detailCount'&&p.kind!=='single'?3:0}" max="${25-(key==='mainCount'?detail:main)}" value="${value}" aria-label="${label}"><button data-action="planning-count" data-key="${key}" data-delta="1" aria-label="增加${label}" ${main+detail>=25?'disabled':''}>＋</button></div></div>`).join('')}</div>`}${mode==='category'?field('品类模板',`<select data-field="categoryTemplate">${state.config.categoryTemplates.map(t=>`<option value="${t.id}" ${p.categoryTemplate===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>`):''}${p.kind==='sets'?'':`<div class="planning-execution">${field('执行方式',`<select data-field="executionMode"><option value="confirm" ${p.executionMode==='confirm'?'selected':''}>逐步确认 · 编辑任务后执行</option><option value="auto" ${(!p.executionMode||p.executionMode==='auto')?'selected':''}>智能直出 · 策划后自动执行</option><option value="quick" ${p.executionMode==='quick'?'selected':''} ${mode!=='free'?'disabled':''}>极速出图 · 跳过 AI 策划</option></select>`)}</div>`}${checksControls(p)}</section>`;}
+function planningControls(p){if(p.kind==='aplus')return aplusControls(p);if(p.kind==='video')return '';const mode=p.planningMode||(p.kind==='sets'?'free':'smart'),{main,detail}=planningCounts(p);const models=planningImageModels(p);const selected=p.globalImageModel||(p.kind==='sets'?(models.includes(state.settings.imageModel)?state.settings.imageModel:models[0]):'');return `<section class="planning-box"><h3 class="workflow-step-title"><b class="workflow-step-number">4</b>出图规划方向</h3><div class="planning-tabs" role="group" aria-label="组图方式">${[['smart','♙','智能组图'],['free','ϟ','自由组合'],['category','▦','品类模板']].map(([key,icon,label])=>`<button data-action="planning-tab" data-value="${key}" class="${mode===key?'active':''}" aria-pressed="${mode===key}"><span>${icon}</span>${label}</button>`).join('')}</div><div class="planning-grid"><label><span>模型</span><select data-field="globalImageModel" aria-label="图片模型" ${!models.length&&p.kind==='sets'?'disabled':''}>${p.kind==='sets'?'<button><selectedcontent></selectedcontent></button>':''}${p.kind!=='sets'?'<option value="">跟随全局模型</option>':models.length?'':'<option value="">暂无可用模型</option>'}${models.map(m=>`<option value="${esc(m)}" ${selected===m?'selected':''}>${esc(imageModelLabel(m))}</option>`).join('')}</select></label><label><span>分辨率</span><select data-field="resolution" aria-label="输出分辨率">${['1K','2K','4K'].map(r=>`<option ${(p.resolution||'1K')===r?'selected':''}>${r}</option>`).join('')}</select></label><label><span>主图</span>${select('mainRatio',state.config.ratios,p.mainRatio||p.ratio||'1:1')}</label><label><span>详情页</span>${select('detailRatio',state.config.ratios,p.detailRatio||'3:4')}</label></div>${mode==='free'?freeTypeSelection(p):`<div class="planning-counts">${[['mainCount','▣','主图数量',main],['detailCount','▤','详情页数量',detail]].map(([key,icon,label,value])=>`<div class="planning-counter"><span class="counter-icon ${key==='detailCount'?'detail':''}">${icon}</span><strong>${label}</strong><div class="counter-controls"><button data-action="planning-count" data-key="${key}" data-delta="-1" aria-label="减少${label}" ${value<=(key==='detailCount'&&p.kind!=='single'?3:0)?'disabled':''}>−</button><input type="number" data-field="${key}" min="${key==='detailCount'&&p.kind!=='single'?3:0}" max="${25-(key==='mainCount'?detail:main)}" value="${value}" aria-label="${label}"><button data-action="planning-count" data-key="${key}" data-delta="1" aria-label="增加${label}" ${main+detail>=25?'disabled':''}>＋</button></div></div>`).join('')}</div>`}${mode==='category'?field('品类模板',`<select data-field="categoryTemplate">${state.config.categoryTemplates.map(t=>`<option value="${t.id}" ${p.categoryTemplate===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>`):''}${p.kind==='sets'?'':`<div class="planning-execution">${field('执行方式',`<select data-field="executionMode"><option value="confirm" ${p.executionMode==='confirm'?'selected':''}>逐步确认 · 编辑任务后执行</option><option value="auto" ${(!p.executionMode||p.executionMode==='auto')?'selected':''}>智能直出 · 策划后自动执行</option><option value="quick" ${p.executionMode==='quick'?'selected':''} ${mode!=='free'?'disabled':''}>极速出图 · 跳过 AI 策划</option></select>`)}</div>`}</section>`;}
 
 function imageModelSuggestions(){return `<datalist id="image-model-options">${(state.config.imageModels||[]).map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>`;}
 function taskSizes(ratio){return Object.entries(state.config.sizes).filter(([key])=>key===ratio||key.startsWith(ratio+'-')).map(([,size])=>size);}
@@ -541,12 +1032,19 @@ function updatePlanningProgress(){const el=document.querySelector('[data-plannin
 setInterval(updatePlanningProgress,1000);
 function strategyDetails(p){
  if(p.kind!=='sets')return '';
- const s=p.creativeStrategy;if(!s)return '<p class="muted">本轮未记录策略依据，重新策划后可查看。</p>';
- const selected=s.directions?.find(d=>d.id===s.selectedId);
- const sourceName={inspiration:'创意启发','ai-summary-to-check':'AI简报，需核对','provided-description':'提供的描述','provided-name':'商品名称','product-image':'商品图片观察','parameter-image':'参数图片','explicit-preference':'明确偏好','explicit-selection':'明确选择','external-inspiration':'外部案例启发','sku-provided':'SKU资料'};
- return '<details class="strategy-details"><summary>查看策划依据与方向比较</summary><p>这是本轮创意假设及选择记录，不是市场调研结论。修改商品资料、主题或任务后，需重新策划更新这份记录。</p><p><strong>本轮主题：</strong>'+esc(s.theme)+'</p><p><strong>选择理由：</strong>'+esc(s.selectionReason)+'</p>'+s.directions.map(d=>'<article class="review-issue"><strong>'+esc(d.id===s.selectedId?'已选方向':'比较方向')+' · '+esc(d.motivation)+'</strong><p>特点意义：'+esc(d.meaning)+'</p><p>适用情境：'+esc(d.occasion)+'</p><p>画面表达：'+esc(d.visualProof)+'</p><p>取舍：'+esc(d.tradeoff)+'</p><p>商品关联：'+esc(d.checks.productFit)+'<br>区分度：'+esc(d.checks.distinctiveness)+'<br>可实现性：'+esc(d.checks.visualFeasibility)+'<br>事实边界：'+esc(d.checks.claimBoundary)+'</p></article>').join('')+'<p><strong>依据来源：</strong></p>'+s.evidence.map(e=>{const src=s.sources.find(x=>x.id===e.sourceId);return '<p>'+esc(sourceName[src?.kind]||'来源')+(src?.number?' '+src.number:'')+'：'+esc(e.observation)+(src?.text?'<br><small>原资料：'+esc(src.text)+'</small>':'')+'</p>';}).join('')+'<p><strong>尚未验证：</strong>'+s.uncertainties.map(esc).join('；')+'</p></details>';
+ const strategy=p.creativeStrategy;
+ if(!strategy)return '<p class="muted">本轮未记录策略依据，重新策划后可查看。</p>';
+ return `<details class="strategy-details"><summary>查看策划依据与方向比较</summary>
+   <p>购买动机为策略假设，需验证。</p>
+   <p><strong>选择理由</strong> ${esc(strategy.selectionReason)}</p>
+   ${strategy.directions.map(direction=>`<article class="review-issue">
+     <strong>${direction.id===strategy.selectedId?'已选方向':'比较方向'} · ${esc(direction.motivation)}</strong>
+     ${strategyDirectionFacts(strategy,direction)}
+   </article>`).join('')}
+   ${strategyThemeAndUncertainties(strategy)}
+ </details>`;
 }
-function planDrawer(){const p=draft;if(p.kind==='clothing')return globalThis.ShelfieClothing.drawer(clothingContext(),planDrawerOpen);const video=p.kind==='video',pending=planningPending||p.planningStatus==='running'||planningProjects.has(p.id),showPlan=!pending&&p.cards.length>0;return `<button class="plan-drawer-tab" data-action="open-plan-drawer" aria-expanded="${planDrawerOpen}" aria-controls="plan-drawer">▦<span>策划方案</span><b class="${p.cards.length?'has-plan':'empty-plan'}">${p.cards.length}</b></button><aside id="plan-drawer" class="plan-drawer ${planDrawerOpen?'is-open':''}" role="dialog" aria-modal="false" aria-labelledby="plan-drawer-title" ${planDrawerOpen?'':'hidden'}><header class="plan-drawer-header"><div><h2 id="plan-drawer-title">${video?'分镜策划任务列表':p.kind==='clothing'?'服装场景策划任务列表':p.kind==='aplus'?'A+详情页策划任务列表':'电商套图策划任务列表'}</h2><p>方案与提示词可手动编辑</p></div><button data-action="close-plan-drawer" aria-label="收起策划方案">×</button></header><div class="plan-drawer-scroll">${planningProgress(p)}<div class="plan-drawer-summary"><strong>${pending?'正在生成策划方案…':'策划方案'}</strong><span>${pending?'完成后会在这里展示任务':p.cards.length+' 个任务'}</span>${showPlan?btn('export','导出企划 ↓','text-button'):''}</div>${showPlan?`${strategyDetails(p)}${p.kind==='sets'?setsGuidance(p):field('整套统一视觉指导（可编辑）',`<textarea data-field="globalVisualDirection" rows="5" placeholder="共享配色、光线、版式与商品约束">${esc(p.globalVisualDirection||p.style)}</textarea>`)}<div class="plan-note"><p>逐张编辑标题、构图说明和提示词，勾选需要生成的方案。</p></div><div class="row spread select-row">${btn('toggle-all','全选 / 取消全选','text-button')}<span id="selected-count" class="muted"></span></div>${p.kind==='sets'&&p.multiSku?`<div class="row spread"><span class="muted">按画面用途推荐，可手动调整</span>${btn('recommend-skus','✧ 智能推荐 SKU','outline')}</div>`:''}${skuCoverage(p)}<div class="plan-cards">${p.cards.map((c,i)=>card(c,i,video)).join('')}</div><div class="generate-bar"><div><strong>${video?'分镜已准备就绪':p.kind==='sets'?'批量生成':'确认方案，让创意落地'}</strong><small>${video?'导出包含完整分镜文字的企划 ZIP':p.kind==='sets'?'提交所有勾选项，已生成的勾选项也会再次生成。':'每张图片独立提交任务，可单独重做'}</small></div>${p.kind==='sets'?btn('generate','生成已选图片','primary'):btn(video?'export':'generate',video?'导出分镜 ↓':isSampleProject(p)?'生成演示排版 →':'开始逐图生成 →','primary')}</div>`:empty(pending?'正在策划中…':'暂无策划任务',pending?'你可以继续浏览页面，等待策划完成。':'点击生成策划方案后，任务将在这里展示。',`<div class="empty-steps"><span>▧ 商品主图</span><span>✧ 品牌视觉</span><span>⌁ 使用场景</span></div>`)}</div></aside>`;}
+function planDrawer(){const p=draft;if(p.kind==='clothing')return globalThis.ShelfieClothing.drawer(clothingContext(),planDrawerOpen);const video=p.kind==='video',pending=planningPending||p.planningStatus==='running'||planningProjects.has(p.id),showPlan=!pending&&p.cards.length>0;return `<button class="plan-drawer-tab" data-action="open-plan-drawer" aria-expanded="${planDrawerOpen}" aria-controls="plan-drawer">▦<span>策划方案</span><b class="${p.cards.length?'has-plan':'empty-plan'}">${p.cards.length}</b></button><aside id="plan-drawer" class="plan-drawer ${planDrawerOpen?'is-open':''}" role="dialog" aria-modal="false" aria-labelledby="plan-drawer-title" ${planDrawerOpen?'':'hidden'}><header class="plan-drawer-header"><div><h2 id="plan-drawer-title">${video?'分镜策划任务列表':p.kind==='clothing'?'服装场景策划任务列表':p.kind==='aplus'?'A+详情页策划任务列表':'电商套图策划任务列表'}</h2><p>方案与提示词可手动编辑</p></div><button data-action="close-plan-drawer" aria-label="收起策划方案">×</button></header><div class="plan-drawer-scroll">${planningReviewPanel(p)}${planningProgress(p)}<div class="plan-drawer-summary"><strong>${pending?'正在生成策划方案…':'策划方案'}</strong><span>${pending?'完成后会在这里展示任务':p.cards.length+' 个任务'}</span>${showPlan?btn('export','导出企划 ↓','text-button'):''}</div>${showPlan?`${p.kind==='sets'?setsPlanReviewNotice(p):''}${strategyDetails(p)}${p.kind==='sets'?setsGuidance(p):field('整套统一视觉指导（可编辑）',`<textarea data-field="globalVisualDirection" rows="5" placeholder="共享配色、光线、版式与商品约束">${esc(p.globalVisualDirection||p.style)}</textarea>`)}<div class="plan-note"><p>逐张编辑标题、构图说明和提示词，勾选需要生成的方案。</p></div><div class="row spread select-row">${btn('toggle-all','全选 / 取消全选','text-button')}<span id="selected-count" class="muted"></span></div>${p.kind==='sets'&&p.multiSku?`<div class="row spread"><span class="muted">按画面用途推荐，可手动调整</span>${btn('recommend-skus','✧ 智能推荐 SKU','outline')}</div>`:''}${skuCoverage(p)}<div class="plan-cards">${p.cards.map((c,i)=>card(c,i,video)).join('')}</div><div class="generate-bar"><div><strong>${video?'分镜已准备就绪':p.kind==='sets'?'批量生成':'确认方案，让创意落地'}</strong><small>${video?'导出包含完整分镜文字的企划 ZIP':p.kind==='sets'?'提交所有勾选项，已生成的勾选项也会再次生成。':'每张图片独立提交任务，可单独重做'}</small></div>${p.kind==='sets'?btn('generate','生成已选图片','primary'):btn(video?'export':'generate',video?'导出分镜 ↓':isSampleProject(p)?'生成演示排版 →':'开始逐图生成 →','primary')}</div>`:empty(pending?'正在策划中…':'暂无策划任务',pending?'你可以继续浏览页面，等待策划完成。':'点击生成策划方案后，任务将在这里展示。',`<div class="empty-steps"><span>▧ 商品主图</span><span>✧ 品牌视觉</span><span>⌁ 使用场景</span></div>`)}</div></aside>`;}
 function aplusHistoryJobs(){const ids=new Set(state.projects.filter(p=>p.kind==='aplus'&&p.id!==draft?.id).map(p=>p.id));return state.jobs.filter(j=>ids.has(j.projectId));}
 function aplusResultsView(){
  const current=resultsForProject(),historyJobs=aplusHistoryJobs();
@@ -597,9 +1095,12 @@ function savedExplorationPlans(){
  const plans=state.projects.filter(p=>p.kind==='sets'&&p.cards?.length&&!generated.has(p.id)&&(p.retainedForExploration||p.explorationSourceId));
  return plans.length?`<div class="section-title"><h2>已保存的探索方案 · 尚未出图</h2></div>${projectList(plans)}`:'';
 }
+function setsPlanReviewNotice(p){
+  return `<p role="status" data-sets-review="plan" ${p.setsPlanNeedsReview?'':'hidden'}>套图方案待更新。旧方案仍可查看，请重新策划后出图。</p>`;
+}
 function setsPlanningActions(p){
  const hasPlan=!!p.cards?.length;
- return `<div class="sets-planning-actions">${btn('plan',hasPlan?'重新策划方案':'生成套图方案 ↗','primary btn large')}${hasPlan?btn('explore-direction','✧ 探索新方向','outline btn large','title="以当前商品开启新一轮创作，避开近期重复创意"'):''}</div><p>${hasPlan?'重新策划沿用当前方向；探索新方向另开一轮创作。':'方案可在右侧查看，并逐张编辑提示词。'}${hasPlan?(p.multiSku?' 新方向完成后逐步确认 SKU 与构图。':' 新方向完成后确认方案再出图。'):''}</p>${p.explorationNote?`<p class="exploration-note">${esc(p.explorationNote)}</p>`:''}${p.explorationSourceId?btn('open-project','查看上一轮方案','text-button',`data-id="${esc(p.explorationSourceId)}"`):''}`;
+ return `${setsPlanReviewNotice(p)}<div class="sets-planning-actions">${btn('plan',hasPlan?'重新策划方案':'生成套图方案 ↗','primary btn large')}${hasPlan?btn('explore-direction','✧ 探索新方向','outline btn large','title="以当前商品开启新一轮创作，避开近期重复创意"'):''}</div><p>${hasPlan?'重新策划沿用当前方向；探索新方向另开一轮创作。':'方案可在右侧查看，并逐张编辑提示词。'}${hasPlan?(p.multiSku?' 新方向完成后逐步确认 SKU 与构图。':' 新方向完成后确认方案再出图。'):''}</p>${p.explorationNote?`<p class="exploration-note">${esc(p.explorationNote)}</p>`:''}${p.explorationSourceId?btn('open-project','查看上一轮方案','text-button',`data-id="${esc(p.explorationSourceId)}"`):''}`;
 }
 function setsUploadTile(){
   return `<div class="sets-upload-tile">
@@ -615,17 +1116,106 @@ function setsUploadTile(){
     <small>或拖入文件</small>
   </div>`;
 }
+let setsPreviewProjectId=null;
+let setsUploadBatch=null;
+const setsPreviewUrls=new Map();
+
+function clearSetsUploadBatch() {
+  for (const item of setsUploadBatch?.items||[]) {
+    if (setsPreviewUrls.get(item.asset?.id)!==item.url) URL.revokeObjectURL(item.url);
+  }
+  setsUploadBatch=null;
+}
+
+function clearSetsPreviews() {
+  clearSetsUploadBatch();
+  for (const url of setsPreviewUrls.values()) URL.revokeObjectURL(url);
+  setsPreviewUrls.clear();
+  setsPreviewProjectId=null;
+}
+
+function setsUploadPreviews(project,batch) {
+  const cards=batch.items.filter(item=>!project.assetIds.includes(item.asset?.id)).map(item=>`
+    <div class="upload-preview-item">
+      <div class="upload-preview-open"><img src="${esc(item.url)}" alt="${esc(item.file.name)}" decoding="async"></div>
+      <span class="upload-preview-caption" role="status">${batch.failed?'添加失败':item.status}</span>
+    </div>`).join('');
+  return cards+(batch.failed?`<div class="sets-upload-tile">
+    ${btn('sets-upload-retry','重试添加','text-button')}
+    ${btn('sets-upload-dismiss','移除待添加图片','text-button')}
+  </div>`:'');
+}
+
+async function runSetsUpload(project,batch,withinBusy=false) {
+  const operation=async()=>{
+    batch.failed=false;
+    for (const item of batch.items) item.status='等待上传';
+    render();
+    try {
+      const additions=new Map();
+      for (const item of batch.items) {
+        item.status='上传中';
+        render();
+        const uploaded=item.asset||await getUpload(item.file);
+        if (draft!==project||workspaceSuspended) throw Error('当前企划已切换，请重新添加。');
+        item.asset=uploaded;
+        if (projectHasAsset(uploaded)||additions.has(uploaded.id)) {
+          item.status='重复图片';
+          continue;
+        }
+        additions.set(uploaded.id,item);
+        item.status='等待保存';
+      }
+      if (additions.size) {
+        await saveSetsReferences(project,[...additions.keys()],batch.purpose);
+        if (draft!==project) throw Error('当前企划已切换。');
+        for (const [id,item] of additions) setsPreviewUrls.set(id,item.url);
+      }
+      const duplicates=batch.items.length-additions.size;
+      clearSetsUploadBatch();
+      if (additions.size||duplicates) toast([
+        additions.size?`已添加 ${additions.size} 张图片`:'',
+        duplicates?`已跳过 ${duplicates} 张重复图片`:'',
+      ].filter(Boolean).join('，'));
+    } catch (error) {
+      if (setsUploadBatch!==batch) return;
+      batch.failed=true;
+      toast(error.message||'图片添加失败，请重试。');
+    }
+    render();
+  };
+  if(withinBusy)await operation();else await withBusy(operation);
+}
+
+async function startSetsUpload(files,purpose,withinBusy=false) {
+  if (busy&&!withinBusy||setsUploadBatch) throw Error('请先完成或处理当前这批图片。');
+  const project=draft;
+  const valid=[...files].filter(validUpload);
+  const slots=Math.max(0,6-project.assetIds.length);
+  if (valid.length>slots) toast('每个企划最多使用 6 张图片');
+  const items=valid.slice(0,slots).map(file=>({file,url:URL.createObjectURL(file),status:'等待上传'}));
+  if (!items.length) return;
+  if (setsPreviewProjectId!==project.id) clearSetsPreviews();
+  setsPreviewProjectId=project.id;
+  setsUploadBatch={projectId:project.id,purpose,items,failed:false};
+  await runSetsUpload(project,setsUploadBatch,withinBusy);
+}
+
+
 function setsWorkbench(){
   const p=draft,refs=p.assetIds.map(k=>asset(k)).filter(Boolean);
+  if(setsPreviewProjectId&&setsPreviewProjectId!==p.id)clearSetsPreviews();
+  const pending=setsUploadBatch?.projectId===p.id?setsUploadBatch:null;
+  const previewCount=refs.length+(pending?.items.filter(item=>!p.assetIds.includes(item.asset?.id)).length||0);
   const product=`<div class="brief-section-heading reset-heading"><div><h3 class="workflow-step-title"><b class="workflow-step-number">1.</b> 商品与素材</h3><p class="sets-upload-note">*最多 6 张图片。商品图仅限同一商品的不同角度。</p></div>${btn('sets-reset','↺','parameter-reset','title="重置参数" aria-label="重置参数"')}</div>
-    <div class="field"><span>商品图片 <small>${refs.length} / 6</small></span><div class="upload-area sets-product-upload ${refs.length?'has-images':''}" id="dropzone"><div class="upload-preview-grid">${refs.map(a=>`<div class="upload-preview-item"><button class="upload-preview-open m-zoom" data-action="preview" data-id="${a.id}" aria-label="预览 ${esc(a.name)}"><img src="${a.url}" alt="${esc(a.name)}" title="${esc(a.name)}" width="160" height="160" decoding="async"></button><button class="upload-preview-remove" title="移除此图片" aria-label="移除 ${esc(a.name)}" data-action="remove-ref" data-id="${a.id}">×</button><select class="asset-purpose" data-purpose="${a.id}" aria-label="${esc(a.name)}的图片用途"><option value="product" ${p.assetPurposes?.[a.id]!=='spec'?'selected':''}>商品图</option><option value="spec" ${p.assetPurposes?.[a.id]==='spec'?'selected':''}>参数图</option></select></div>`).join('')}${refs.length<6?setsUploadTile():''}</div>${refs.length===0?'<div class="sets-upload-help"><small>商品图 · 用于生成；参数图 · 仅提取资料</small><small>JPG / PNG / WebP · 单张 ≤ 10MB</small></div>':''}</div></div>
+    <div class="field"><span>商品图片 <small>${refs.length} / 6</small></span><div class="upload-area sets-product-upload ${refs.length?'has-images':''}" id="dropzone"><div class="upload-preview-grid">${refs.map(a=>`<div class="upload-preview-item"><button class="upload-preview-open m-zoom" data-action="preview" data-id="${a.id}" aria-label="预览 ${esc(a.name)}"><img src="${esc(setsPreviewProjectId===p.id?setsPreviewUrls.get(a.id)||a.url:a.url)}" alt="${esc(a.name)}" title="${esc(a.name)}" width="160" height="160" decoding="async"></button><button class="upload-preview-remove" title="移除此图片" aria-label="移除 ${esc(a.name)}" data-action="remove-ref" data-id="${a.id}">×</button><select class="asset-purpose" data-purpose="${a.id}" aria-label="${esc(a.name)}的图片用途"><option value="product" ${p.assetPurposes?.[a.id]!=='spec'?'selected':''}>商品图</option><option value="spec" ${p.assetPurposes?.[a.id]==='spec'?'selected':''}>参数图</option></select></div>`).join('')}${setsUploadBatch?.projectId===p.id?setsUploadPreviews(p,setsUploadBatch):refs.length<6?setsUploadTile():''}</div>${refs.length===0?'<div class="sets-upload-help"><small>商品图 · 用于生成；参数图 · 仅提取资料</small><small>JPG / PNG / WebP · 单张 ≤ 10MB</small></div>':''}</div></div>
 
     <div class="two-cols product-identity material-temperature-row">${materialField(p)}${temperatureField(p)}</div>
     <div class="two-cols">${field('目标市场',select('market',Object.keys(state.config.markets),p.market))}${field('销售平台',select('platform',state.config.markets[p.market],p.platform))}</div>${field('文案语言',select('language',state.config.languages,p.language))}
     ${skuPanel(p)}<div class="field"><div class="row spread"><span>商品理解与卖点</span><div class="row brief-ai-actions">${btn('analyze','✧ AI帮写','text-button')}${btn('analysis-monitor','耗时监控','text-button')}</div></div><textarea data-field="brief" rows="7" placeholder="填写商品特点、适用人群、使用场景和已确认参数">${esc(p.brief)}</textarea><small>${esc(analysisLabel(p))}</small><small id="brief-platform-notice" role="status" class="brief-platform-notice" ${briefPlatformNotice(p)?'':'hidden'}>${esc(briefPlatformNotice(p))}</small></div>`;
   const output=`<div class="brief-section-heading"><h3 class="workflow-step-title"><b class="workflow-step-number">2.</b> 出图设置</h3><p>确定图片类型、比例和生成方式。</p></div>${planningControls(p)}`;
   return `<div class="sets-workspace">${imageModelSuggestions()}
-    <div class="workspace"><section class="form-panel" aria-label="创作简报"><div class="brief-panels"><section class="brief-section" aria-label="商品资料">${product}</section>${setsVisualPanel(p)}<section class="brief-section combined-output-settings" aria-label="出图设置">${output}</section></div><div class="brief-submit">${modelConnectionStatus(p,false)}${setsPlanningActions(p)}</div></section>
+    <div class="workspace"><section class="form-panel" aria-label="创作简报"><div class="brief-panels"><section class="brief-section" aria-label="商品资料">${product}${purchaseAudienceOptions(p)}</section>${setsVisualPanel(p)}<section class="brief-section combined-output-settings" aria-label="出图设置">${output}</section></div><div class="brief-submit">${modelConnectionStatus(p,false)}${setsPlanningActions(p)}</div></section>
     <section class="results-panel" aria-labelledby="studio-results-title">${resultsHeader(p)}<div id="project-results">${projectResultsView()}</div></section></div></div>${planDrawer()}${setsVisualDrawer(p)}${skuDrawer(p)}`;
 }
 
@@ -633,7 +1223,34 @@ function workbench(){if(draft?.kind==='whitebg')return globalThis.ShelfieWhitebg
 const expandedPlanCards=new Set();
 const setsCopyLabels=[['headline','主标题'],['subheadline','副标题'],['paramText','参数原文']];
 function setsCardHasNoCopy(project,card){
- return project.language==='无文案'||card.typeId==='white'||(card.typeId==='custom'&&[card.cateName,card.title,card.goal,card.description].some(v=>String(v||'').includes('白底')))||(card.typeId==='amazon'&&!project.amazonCopyGuideline);
+ return project.language==='无文案';
+}
+let copyReviewDialog=null;
+function copyReviewButton(card){
+ if(draft.kind!=='sets'||draft.language==='无文案')return '';
+ const valid=card.copyReview?.prompt===card.prompt;
+ return '<p class="muted">'+(valid?'当前正文已人工复核':card.copySource?.kind==='generated'?'当前正文来自策划结果':'旧正文或来源不明，请复核禁字要求')+'</p>'+btn('review-copy-conflict','保存并复核正文','text-button','data-id="'+esc(card.id)+'"');
+}
+async function openCopyReview(cardId){
+ requireResolvedConflict();await save();const projectId=draft.id;
+ const review=await api('/api/projects/'+projectId+'/confirm-copy-conflict');
+ const row=review.cards.find(c=>c.cardId===cardId);if(!row)throw Error('卡片已不存在');
+ if(dirty||draft.cards.find(c=>c.id===cardId)?.prompt!==row.prompt)throw Error('正文正在修改，请保存后重新复核');
+ copyReviewDialog={projectId,updatedAt:review.updatedAt,...row};
+ const blocked=row.diagnosis?.reason==='recorded_no_text_conflict';
+ modal('<section class="copy-review-panel"><h2>复核正文中的文字要求</h2><p>核对原正文和当前正文，确认当前正文允许安排主标题等上图文字。</p><h3>来源正文</h3><pre>'+esc(row.originalPrompt??'未保存来源正文，请完整核对当前正文。')+'</pre><h3>当前正文</h3><pre>'+esc(row.prompt)+'</pre>'+(blocked?'<p class="error-text">仍含已记录的禁字片段：'+esc(row.clauses.filter(c=>row.prompt.includes(c)).join('；'))+'。请关闭后手动修改，再重新复核。</p>':'<label class="check"><input type="checkbox" id="copy-review-confirmed">我已核对，当前正文没有禁止整张图片加字的要求。</label>')+'<p class="muted">此确认仅复核正文；主标题、参数和成图仍须分别核对。再次编辑正文后需重新确认。</p><div class="row">'+btn('close-dialog','返回编辑','outline')+(blocked?'':btn('confirm-copy-conflict','确认当前正文','primary'))+'</div></section>');
+}
+async function submitCopyReview(){
+ requireResolvedConflict();
+ const review=copyReviewDialog;
+ if(!review||draft?.id!==review.projectId)throw Error('企划已切换，请重新复核');
+ if(!document.querySelector('#copy-review-confirmed')?.checked)throw Error('请先逐字核对并勾选确认');
+ await save();
+ const saved=await api('/api/projects/'+review.projectId+'/confirm-copy-conflict','POST',{updatedAt:review.updatedAt,cardId:review.cardId,sourceVersion:review.sourceVersion,prompt:review.prompt,promptHash:review.promptHash,confirmed:true});
+ if(draft?.id!==review.projectId)return;
+ draft.updatedAt=saved.updatedAt;
+ if(!dirty)draft.cards=saved.cards;
+ copyReviewDialog=null;$('#dialog').close();render();toast('当前正文已复核；主标题和参数仍按原规则检查');
 }
 function setsCopyEditor(card){
  const copy=card.lockedCopy||{};
@@ -642,7 +1259,7 @@ function setsCopyEditor(card){
  const waiting=!copy.paramText&&!noCopy&&(['specs','specs-detail'].includes(card.typeId)||/规格|尺寸|参数/.test(card.cateName));
  return (waiting?'<p class="muted">请填写这张图的参数原文。</p>':'')+fields;
 }
-function card(c,i,video){const expanded=expandedPlanCards.has(c.id);return `<article class="plan-card collapsible-plan-card"><div class="card-heading"><label class="check"><input type="checkbox" data-card="${c.id}" data-key="selected" ${c.selected?'checked':''}><span>${String(i+1).padStart(2,'0')}</span></label><strong class="plan-task-title">${esc(c.title)}</strong><button type="button" class="plan-detail-toggle" data-action="toggle-plan-details" data-id="${esc(c.id)}" aria-expanded="${expanded}" aria-controls="plan-details-${esc(c.id)}">${expanded?'收起详情':'展开详情'} <span aria-hidden="true">${expanded?'⌃':'⌄'}</span></button></div>${c.referenceNeedsReview?'<p class="error-text">商品参考图已移除，请重新策划；多 SKU 也可更新该图方案。</p>':''}${skuTaskPicker(c)}<div class="plan-task-details" id="plan-details-${esc(c.id)}" ${expanded?'':'hidden'}>${draft.kind==='sets'?setsCopyEditor(c):''}${field('任务名称',`<input class="card-title" data-card="${c.id}" data-key="title" value="${esc(c.title)}" aria-label="任务名称">`)}${field('任务目的 / 构图',`<textarea data-card="${c.id}" data-key="description" rows="3">${esc(c.description||c.role)}</textarea>`)}${field('独立生成提示词',`<textarea data-card="${c.id}" data-key="prompt" rows="6">${esc(c.prompt)}</textarea>`)}${!video?`<div class="task-params">${field('内容方向',`<input data-card="${c.id}" data-key="cateName" value="${esc(c.cateName||'自定义')}">`)}${field('输出角色',taskSelect(c,'outputKind',['main','detail'],c.outputKind||'main'))}${field('比例',taskSelect(c,'imgRatio',state.config.ratios,c.imgRatio||draft.ratio))}${field('输出分辨率',taskSelect(c,'size',taskSizes(c.imgRatio||draft.ratio),c.size||state.config.sizes[draft.ratio]))}${field('张数',`<input type="number" min="1" max="10" data-card="${c.id}" data-key="imgNum" value="${c.imgNum||1}">`)}${draft.kind==='sets'?'':field('质量',taskSelect(c,'quality',state.config.qualities,c.quality||draft.quality))}</div>${draft.kind==='clothing'?field('图片模型',`<input data-card="${c.id}" data-key="model" value="${esc(c.model)}" placeholder="跟随全局模型">`):''}<details><summary>任务参考图（只传商品图）</summary><div class="task-reference-list">${draft.assetIds.filter(k=>draft.assetPurposes?.[k]!=='spec'&&(!draft.multiSku||c.referenceAssetIds.includes(k))).map(k=>{const a=asset(k);return a?`<label><input type="checkbox" data-task-ref="${c.id}" data-id="${k}" ${draft.multiSku?'disabled':''} ${(c.referenceAssetIds||draft.assetIds).includes(k)?'checked':''}><img src="${a.url}" alt="${esc(a.name)}"><span>${esc(a.name)}</span></label>`:'';}).join('')}</div></details><div class="card-bottom">${draft.kind==='sets'&&c.typeId!=='custom'&&(['poster','hero-detail'].includes(c.typeId)||/营销主图|营销海报|主视觉海报|首屏视觉/.test(c.cateName||''))?btn('review-marketing','优化营销方案','text-button',`data-id="${c.id}"`):''}${btn('copy-task','复制','text-button',`data-id="${c.id}"`)}${btn('delete-task','删除','text-button',`data-id="${c.id}"`)}${btn('generate-one','执行此任务 ↗','text-button',`data-id="${c.id}"`)}</div>`:''}</div></article>`;}
+function card(c,i,video){const expanded=expandedPlanCards.has(c.id);return `<article class="plan-card collapsible-plan-card"><div class="card-heading"><label class="check"><input type="checkbox" data-card="${c.id}" data-key="selected" ${c.selected?'checked':''}><span>${String(i+1).padStart(2,'0')}</span></label><strong class="plan-task-title">${esc(c.title)}</strong><button type="button" class="plan-detail-toggle" data-action="toggle-plan-details" data-id="${esc(c.id)}" aria-expanded="${expanded}" aria-controls="plan-details-${esc(c.id)}">${expanded?'收起详情':'展开详情'} <span aria-hidden="true">${expanded?'⌃':'⌄'}</span></button></div>${c.referenceNeedsReview?'<p class="error-text">商品参考图已移除，请重新策划；多 SKU 也可更新该图方案。</p>':''}${skuTaskPicker(c)}<div class="plan-task-details" id="plan-details-${esc(c.id)}" ${expanded?'':'hidden'}>${draft.kind==='sets'?setsCopyEditor(c):''}${field('任务名称',`<input class="card-title" data-card="${c.id}" data-key="title" value="${esc(c.title)}" aria-label="任务名称">`)}${field('任务目的 / 构图',`<textarea data-card="${c.id}" data-key="description" rows="3">${esc(c.description||c.role)}</textarea>`)}${field('独立生成提示词',`<textarea data-card="${c.id}" data-key="prompt" rows="6">${esc(c.prompt)}</textarea>`)}${copyReviewButton(c)}${!video?`<div class="task-params">${field('内容方向',`<input data-card="${c.id}" data-key="cateName" value="${esc(c.cateName||'自定义')}">`)}${field('输出角色',taskSelect(c,'outputKind',['main','detail'],c.outputKind||'main'))}${field('比例',taskSelect(c,'imgRatio',state.config.ratios,c.imgRatio||draft.ratio))}${field('输出分辨率',taskSelect(c,'size',taskSizes(c.imgRatio||draft.ratio),c.size||state.config.sizes[draft.ratio]))}${field('张数',`<input type="number" min="1" max="10" data-card="${c.id}" data-key="imgNum" value="${c.imgNum||1}">`)}${draft.kind==='sets'?'':field('质量',taskSelect(c,'quality',state.config.qualities,c.quality||draft.quality))}</div>${draft.kind==='clothing'?field('图片模型',`<input data-card="${c.id}" data-key="model" value="${esc(c.model)}" placeholder="跟随全局模型">`):''}<details><summary>任务参考图（只传商品图）</summary><div class="task-reference-list">${draft.assetIds.filter(k=>draft.assetPurposes?.[k]!=='spec'&&(!draft.multiSku||c.referenceAssetIds.includes(k))).map(k=>{const a=asset(k);return a?`<label><input type="checkbox" data-task-ref="${c.id}" data-id="${k}" ${draft.multiSku?'disabled':''} ${(c.referenceAssetIds||draft.assetIds).includes(k)?'checked':''}><img src="${a.url}" alt="${esc(a.name)}"><span>${esc(a.name)}</span></label>`:'';}).join('')}</div></details><div class="card-bottom">${draft.kind==='sets'&&c.typeId!=='custom'&&(['poster','hero-detail'].includes(c.typeId)||/营销主图|营销海报|主视觉海报|首屏视觉/.test(c.cateName||''))?btn('review-marketing','优化营销方案','text-button',`data-id="${c.id}"`):''}${btn('copy-task','复制','text-button',`data-id="${c.id}"`)}${btn('delete-task','删除','text-button',`data-id="${c.id}"`)}${btn('generate-one','执行此任务 ↗','text-button',`data-id="${c.id}"`)}</div>`:''}</div></article>`;}
 
 function setsRestoredBatch(){
  if(draft?.kind!=='sets'||state.jobs.some(j=>j.projectId===draft.id))return null;
@@ -663,6 +1280,7 @@ let generationSubmitting=null;
 function generationFeedback(cardId){
  if(!draft)return null;
  if(generationSubmitting===draft.id)return {label:'正在提交生成任务…',disabled:true,pending:true};
+ if(draft.kind==='sets'&&draft.setsPlanNeedsReview)return {label:'套图方案待更新',disabled:true};
  const jobs=state.jobs.filter(j=>j.projectId===draft.id&&(!cardId||j.cardId===cardId));
  const active=jobs.filter(j=>['queued','running'].includes(j.status));
  if(active.length){const batchIds=new Set(active.map(j=>j.batchId));const batch=jobs.filter(j=>batchIds.has(j.batchId));const done=batch.filter(j=>['succeeded','failed'].includes(j.status)).length;return {label:'生成中 · '+done+'/'+batch.length+'（'+active.length+' 张处理中）',disabled:true,pending:true};}
@@ -675,17 +1293,74 @@ function updateGenerationFeedback(){
  document.querySelectorAll('button[data-action="generate"],button[data-action="generate-one"]').forEach(b=>{
   const feedback=generationFeedback(b.dataset.action==='generate-one'?b.dataset.id:null);
   if(!b.dataset.idleLabel)b.dataset.idleLabel=b.textContent;
-  b.textContent=feedback?.label||b.dataset.idleLabel;b.disabled=busy||!!feedback?.disabled;
+  b.textContent=feedback?.label||b.dataset.idleLabel;b.disabled=hasSaveConflict()||busy||!!feedback?.disabled;
   b.setAttribute('aria-busy',String(!!feedback?.pending));b.setAttribute('aria-live','polite');
  });
 }
 
-function updateBadges(){updateMonitor();updateBriefPlatformNotice();const el=$('#save-state');if(el)el.textContent=dirty?'有修改 · 即将保存':'已保存到本机';const c=$('#selected-count');if(c&&draft)c.textContent=`已选 ${draft.cards.filter(c=>c.selected).length} / ${draft.cards.length} 个任务，合计 ${draft.cards.filter(c=>c.selected).reduce((n,c)=>n+(Number(c.imgNum)||1),0)} 张图片`;document.querySelectorAll('button[data-action="plan"],button[data-action="explore-direction"],button[data-action="analyze"],button[data-action="visual-analyze"],button[data-action="visual-analyze"],button[data-action="generate"],button[data-action="generate-one"]').forEach(b=>b.disabled=busy||!!(draft&&projectAnalysisRunning(draft.id)));updateGenerationFeedback();}
-function markDirty(){dirty=true;updateBadges();clearTimeout(saveTimer);saveTimer=setTimeout(()=>save().catch(e=>toast(e.message)),800);}
-async function save(){clearTimeout(saveTimer);if(!draft||!dirty)return savePromise;const current=draft;if(current.product?.trim()&&(!current.name||current.name==='未命名商品企划'))current.name=current.product.trim().slice(0,120);const data=structuredClone(current);dirty=false;savePromise=savePromise.catch(()=>{}).then(async()=>{try{data.updatedAt=current.updatedAt;const saved=await api(`/api/projects/${current.id}`,'PUT',data);current.updatedAt=saved.updatedAt;if(!dirty&&draft?.id===current.id){draft.brief=saved.brief;draft.material=saved.material;if(draft.kind==='sets'){for(const key of ['style','styleManual','selectedStyleDirectionId','selectedStyleDirection','confirmedSpecs','cards'])draft[key]=saved[key];}const briefInput=document.querySelector('[data-field="brief"]');if(briefInput)briefInput.value=saved.brief;}if(draft?.id===current.id){draft.analysisContext=saved.analysisContext;draft.updatedAt=saved.updatedAt;if(dirty)markDirty();}const idx=state.projects.findIndex(x=>x.id===saved.id);if(idx>=0)state.projects[idx]=saved;updateBadges();}catch(e){if(draft?.id===current.id)dirty=true;updateBadges();throw e;}});return savePromise;}
+function updateBadges(){updateMonitor();updateBriefPlatformNotice();const el=$('#save-state');if(el)el.textContent=hasUnsavedInput()?(preparingServerContent()?'有未保存修改 · 保存已暂停':'有修改 · 即将保存'):'已保存到本机';const c=$('#selected-count');if(c&&draft)c.textContent=`已选 ${draft.cards.filter(c=>c.selected).length} / ${draft.cards.length} 个任务，合计 ${draft.cards.filter(c=>c.selected).reduce((n,c)=>n+(Number(c.imgNum)||1),0)} 张图片`;document.querySelectorAll('button[data-action="plan"],button[data-action="explore-direction"],button[data-action="analyze"],button[data-action="visual-analyze"],button[data-action="visual-analyze"],button[data-action="generate"],button[data-action="generate-one"]').forEach(b=>b.disabled=busy||!!(draft&&(projectAnalysisRunning(draft.id)||setsUploadBatch?.projectId===draft.id)));if(draft?.kind==='sets'){
+  const blocked=busy||projectAnalysisRunning(draft.id)||preparingServerContent();
+  const review={strategy:draft.setsStrategy?.needsReview,visual:draft.setsVisualNeedsReview,plan:draft.setsPlanNeedsReview};
+  document.querySelectorAll('[data-sets-review]').forEach(status=>status.hidden=!review[status.dataset.setsReview]);
+  document.querySelectorAll('[data-action="generate-sets-strategy"]').forEach(button=>button.disabled=blocked);
+  document.querySelectorAll('[data-action="choose-sets-strategy"]').forEach(button=>button.disabled=blocked||!!review.strategy||button.getAttribute('aria-pressed')==='true');
+  document.querySelectorAll('.sets-visual-drawer [data-action="choose-direction"]').forEach(button=>button.disabled=blocked||!!review.visual);
+  document.querySelectorAll('[data-action="visual-analyze"]').forEach(button=>button.disabled=blocked||!draft.setsStrategy?.selectedId||draft.setsStrategy.needsReview);
+}updateStrategyLoading();updateGenerationFeedback();updateConflictPresentation();if(preparingServerContent())document.querySelectorAll('[data-action="plan"],[data-action="generate"],[data-action="generate-one"],[data-action="analyze"]').forEach(b=>b.disabled=true);}
+function markDirty(userEdit=true){if(userEdit)notePlanningEdit(draft);dirty=true;if(draft?.kind==='sets')draftLifecycle.edited(draft);updateBadges();scheduleDraftSave(draft);}
+export async function saveBeforePageRefresh(){
+  if(preparingServerContent())throw Error('正在核对服务器内容，当前输入已保留。');
+  do { await save(); } while(draft&&dirty);
+}
+async function save(){
+ clearTimeout(saveTimer);
+ if(!draft||!dirty)return savePromise;
+ const current=draft,replyTicket=currentDraftTicket();
+ if(current.kind==='sets'&&!draftLifecycle.active(current))throw ignoredDraftReply();
+ if(current.product?.trim()&&(!current.name||current.name==='未命名商品企划'))current.name=current.product.trim().slice(0,120);
+ const data=structuredClone(current),visualAtStart=appliedVisualResults.get(current),editAtStart=planningEditVersion(current);
+ pendingDraftSaves.set(current,(pendingDraftSaves.get(current)||0)+1);
+ const finishQueued=current.kind==='sets'?draftLifecycle.queue(current):null;
+ dirty=false;
+ savePromise=savePromise.catch(()=>{}).then(async()=>{
+  try{
+   if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+   data.updatedAt=current.updatedAt;
+   const saved=await api(`/api/projects/${current.id}`,'PUT',data);
+   if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+   const visualChanged=appliedVisualResults.get(current)!==visualAtStart;
+   // An older save must not undo a visual merge or roll back its version.
+   if(!visualChanged&&acceptsDraftReply(replyTicket)&&!hasSaveConflict(current)){
+    current.updatedAt=saved.updatedAt;
+    if(!dirty&&draft===current&&planningEditVersion(current)===editAtStart){
+     draft.brief=saved.brief;draft.material=saved.material;
+     if(draft.kind==='sets')for(const key of ['style','styleManual','selectedStyleDirectionId','selectedStyleDirection','setsStrategy','unappliedVisualResult','setsVisualNeedsReview','setsPlanNeedsReview','purchaseAudience','confirmedSpecs','cards'])draft[key]=saved[key];
+     const briefInput=document.querySelector('[data-field="brief"]');if(briefInput)briefInput.value=saved.brief;
+    }
+    if(draft===current){draft.analysisContext=saved.analysisContext;draft.updatedAt=saved.updatedAt;}
+    const idx=state.projects.findIndex(x=>x.id===saved.id);if(idx>=0)state.projects[idx]=saved;
+   }
+   if(draft===current&&dirty)markDirty(false);
+   updateBadges();
+  }catch(e){
+   if(isIgnoredDraftReply(e)||!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+   if(draft===current)dirty=true;
+   updateBadges();throw e;
+  }finally{
+   finishQueued?.();
+   if(draft===current&&hasSaveConflict(current))dirty=true;
+   const remaining=(pendingDraftSaves.get(current)||1)-1;
+   if(remaining)pendingDraftSaves.set(current,remaining);else pendingDraftSaves.delete(current);
+   updateBadges();
+  }
+ });
+ return savePromise;
+}
 async function newProject(kind='sets',sample=false,template=null){if(kind==='single')kind='smart';await leaveWorkspace();briefTab='product';aplusResultTab='results';aplusDirectionsExpanded=false;planDrawerOpen=false;customMaterialOpen=false;if(pickerItems)closeTypePicker();await save();draft=await api('/api/projects','POST',{name:sample?'晨间随行杯 · 自然生活企划':'未命名商品企划',kind,assetIds:sample?['sample-product']:[],product:sample?'晨间随行杯':'',brief:sample?'示例插画展示绿色随行杯外观，面向通勤与居家场景。实际容量、材质、保温性能均待确认。':'',style:template?.style||'',count:template?.count||4,planningMode:['sets','aplus'].includes(kind)?'free':'smart',executionMode:['sets','aplus'].includes(kind)?'confirm':'auto',...(kind==='clothing'?{ratio:'3:4',sceneCount:6,executionMode:'confirm',textMode:'auto',modelAssetId:'',sceneRequirement:''}:kind==='sets'?{mainCount:1,detailCount:3,freeTypes:[]}:kind==='aplus'?{mainCount:0,detailCount:5,freeTypes:aplusDefaults()}:{}),mode:'demo'});dirty=false;await refresh();route=kind;historyReplace(`#${kind}/${draft.id}`);render();}
 function historyReplace(hash){window.history.replaceState(null,'',hash);}
-async function leaveWorkspace(){await save();if(draft&&!projectAnalysisRunning(draft.id)&&![...analysisRuns.values()].some(r=>r.projectId===draft.id&&!r.seen)&&['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route))await api('/api/projects/'+draft.id+'/leave','POST',{});draft=null;dirty=false;clearTimeout(saveTimer);}
+async function leaveWorkspace(){
+ if(setsUploadBatch)throw Error('请先重试或移除待添加图片，再切换工作区。');
+ clearSetsPreviews();if(preparingServerContent())throw Error('请先确认或取消改用服务器内容，当前输入已保留。');await save();if(draft&&!projectAnalysisRunning(draft.id)&&![...analysisRuns.values()].some(r=>r.projectId===draft.id&&!r.seen)&&['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route))await api('/api/projects/'+draft.id+'/leave','POST',{});draft=null;dirty=false;clearTimeout(saveTimer);}
 function generatedProjects(){const ids=new Set([...state.jobs.map(j=>j.projectId),...(state.batches||[]).map(b=>b.projectId)]);return state.projects.filter(p=>ids.has(p.id));}
 function recentGeneratedProject(kind){
  const candidates=state.projects.filter(p=>p.kind===kind&&(!p.workspaceClosed||p.cards?.length));
@@ -702,19 +1377,33 @@ async function refreshCompletedSetsProject(project){
  try{return await api('/api/projects/'+project.id+'/refresh-completed-sets','POST',{});}
  catch(error){console.error('刷新后准备新企划失败，已恢复原企划',error);return project;}
 }
-async function navigate({displayOnly=false,refreshCompleted=false}={}){const requestedHash=location.hash;if(location.hash.split('/')[0]==='#sets-lab'){if(route==='sets'&&draft?.kind==='sets')sessionStorage.setItem('setsLabReturnRoute','#sets/'+draft.id);return;}briefTab='product';planDrawerOpen=false;customMaterialOpen=false;if(pickerItems)closeTypePicker();const [rawRoute,rawId]=location.hash.slice(1).split('/');const r=rawRoute==='single'?'smart':rawRoute,k=rawRoute==='single'?undefined:rawId;const next=r==='settings'?'home':names[r]?r:'home';if(busy){historyReplace(draft?'#'+route+'/'+draft.id:'#'+route);toast('当前操作进行中，请完成后再切换功能');return;}if(!displayOnly){if(draft&&(next!==route||k!==draft.id))await leaveWorkspace();else await save();}route=next;filter='all';await refresh();if(displayOnly&&location.hash!==requestedHash)return;if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){const found=k?state.projects.find(p=>p.id===k&&p.kind===route&&(!p.workspaceClosed||p.cards?.length)):analysisReturnProject(route)||recentGeneratedProject(route)||(route==='replica'?state.projects.find(p=>p.kind==='replica'):null);if(!found){if(displayOnly){const existing=state.projects.find(p=>p.kind===route);if(existing){draft=structuredClone(existing);dirty=false;historyReplace('#'+route+'/'+draft.id);render();}else{draft=null;route='home';render();}return;}await newProject(route);return;}draft=structuredClone(refreshCompleted&&found.kind==='sets'?await refreshCompletedSetsProject(found):found);if(draft.id!==found.id)await refresh();for(const r of analysisRuns.values())if(r.projectId===draft.id&&r.status!=='running')r.seen=true;dirty=false;planningPending=draft.planningStatus==='running'||planningProjects.has(draft.id);planDrawerOpen=false;if(draft.kind==='aplus')aplusResultTab='results';historyReplace('#'+route+'/'+draft.id);}else draft=null;render();}
+async function navigate({displayOnly=false,refreshCompleted=false}={}){if(preparingServerContent()){historyReplace('#'+route+'/'+draft.id);toast('请先确认或取消改用服务器内容，当前输入已保留。');return;}const requestedHash=location.hash;if(location.hash.split('/')[0]==='#sets-lab'){if(route==='sets'&&draft?.kind==='sets')sessionStorage.setItem('setsLabReturnRoute','#sets/'+draft.id);return;}briefTab='product';planDrawerOpen=false;customMaterialOpen=false;if(pickerItems)closeTypePicker();const [rawRoute,rawId]=location.hash.slice(1).split('/');const r=rawRoute==='single'?'smart':rawRoute,k=rawRoute==='single'?undefined:rawId;const next=r==='settings'?'home':names[r]?r:'home';if(busy){historyReplace(draft?'#'+route+'/'+draft.id:'#'+route);toast('当前操作进行中，请完成后再切换功能');return;}if(!displayOnly){if(draft&&(next!==route||k!==draft.id))await leaveWorkspace();else await save();}route=next;filter='all';await refresh();if(displayOnly&&location.hash!==requestedHash)return;if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){const found=k?state.projects.find(p=>p.id===k&&p.kind===route&&(!p.workspaceClosed||p.cards?.length)):analysisReturnProject(route)||recentGeneratedProject(route)||(route==='replica'?state.projects.find(p=>p.kind==='replica'):null);if(!found){if(displayOnly){const existing=state.projects.find(p=>p.kind===route);if(existing){draft=structuredClone(existing);dirty=false;historyReplace('#'+route+'/'+draft.id);render();}else{draft=null;route='home';render();}return;}await newProject(route);return;}draft=structuredClone(refreshCompleted&&found.kind==='sets'?await refreshCompletedSetsProject(found):found);if(draft.id!==found.id)await refresh();for(const r of analysisRuns.values())if(r.projectId===draft.id&&r.status!=='running')r.seen=true;dirty=false;planningPending=draft.planningStatus==='running'||planningProjects.has(draft.id);planDrawerOpen=false;if(draft.kind==='aplus')aplusResultTab='results';historyReplace('#'+route+'/'+draft.id);}else draft=null;render();}
 
-async function withBusy(fn){if(busy)return;busy=true;updateBadges();try{await fn();}finally{busy=false;updateBadges();}}
+async function withBusy(fn){
+  if(busy)return;
+  busy=true;
+  try{
+    updateBadges();
+    await fn();
+  }finally{
+    busy=false;
+    updateBadges();
+  }
+}
 function projectHasAsset(a){return draft.assetIds.some(k=>k===a.id||(a.contentHash&&asset(k)?.contentHash===a.contentHash));}
 async function saveSetsReferences(project,ids,purpose){
+ const replyTicket=project?.kind==='sets'?draftLifecycle.capture(project):null;
+ if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
  if(draft!==project||workspaceSuspended)throw Error('当前企划已切换，请重新添加。');
  await save();
+ if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
  if(draft!==project||workspaceSuspended)throw Error('当前企划已切换，请重新添加。');
  const assetIds=[...new Set([...project.assetIds,...ids])];
  if(assetIds.length>6)throw Error('同一企划最多添加 6 张图片。');
  const assetPurposes={...project.assetPurposes};
  for(const id of ids)assetPurposes[id]=purpose;
  const saved=await api('/api/projects/'+project.id,'PUT',{...project,assetIds,assetPurposes});
+ if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
  if(draft!==project)return;
  if(dirty){
   Object.assign(project,{assetIds:saved.assetIds,assetPurposes:saved.assetPurposes,updatedAt:saved.updatedAt});
@@ -743,6 +1432,7 @@ async function openSetsAssetLibrary(){
  }});
 }
 function detachProductReference(p,id){
+ if(setsPreviewProjectId===p.id&&setsPreviewUrls.has(id)){URL.revokeObjectURL(setsPreviewUrls.get(id));setsPreviewUrls.delete(id);}
  p.assetIds=p.assetIds.filter(k=>k!==id);
  if(p.assetPurposes)delete p.assetPurposes[id];
  for(const s of p.skus||[])s.assetIds=(s.assetIds||[]).filter(k=>k!==id);
@@ -754,7 +1444,59 @@ function detachProductReference(p,id){
   if(p.multiSku){c.skuBindingChanged=true;c.skuNeedsRewrite=true;}
  }
 }
-async function upload(files,toDraft=true,purpose='product'){const project=toDraft&&draft?.kind==='sets'?draft:null,setsAdditions=[];let added=0,duplicates=0;for(const file of files){if(file.size>10*1024*1024){toast(`${file.name} 超过 10MB`);continue;}if(!['image/png','image/jpeg','image/webp'].includes(file.type)){toast('请选择 JPG、PNG 或 WebP 图片');continue;}const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());const hash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');let a=state.assets.find(a=>a.source==='upload'&&a.contentHash===hash);if(a&&(project?project.assetIds.includes(a.id)||setsAdditions.includes(a.id):toDraft?projectHasAsset(a):true)){duplicates++;continue;}if(toDraft&&(project||draft).assetIds.length+setsAdditions.length>=6){toast('每个企划最多使用 6 张商品图片');break;}if(!a){const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});a=await api('/api/assets','POST',{name:file.name,data});if(!state.assets.some(x=>x.id===a.id))state.assets.unshift(a);}if(project){if(draft!==project)throw Error('当前企划已切换，请重新添加。');if(projectHasAsset(a)||setsAdditions.includes(a.id)){duplicates++;continue;}setsAdditions.push(a.id);}else if(toDraft){if(projectHasAsset(a)){duplicates++;continue;}draft.assetIds.push(a.id);if(purpose==='spec'){draft.assetPurposes||={};draft.assetPurposes[a.id]='spec';}markDirty();}added++;}if(setsAdditions.length){if(busy)throw Error('有其他操作正在处理，请稍后重新添加。');await withBusy(()=>saveSetsReferences(project,setsAdditions,purpose));}else if(toDraft&&!project)await save();render();if(duplicates)toast(`${added?'已添加 '+added+' 张，':''}已跳过 ${duplicates} 张重复图片，同一图片只能添加一张`);else if(added)toast('图片已保存到本机素材库');}
+function validUpload(file) {
+  if (file.size>10*1024*1024) {toast(`${file.name} 超过 10MB`);return false;}
+  if (!['image/png','image/jpeg','image/webp'].includes(file.type)) {
+    toast('请选择 JPG、PNG 或 WebP 图片');
+    return false;
+  }
+  return true;
+}
+
+async function findUpload(file) {
+  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  const hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  return state.assets.find(a=>a.source==='upload'&&a.contentHash===hash);
+}
+
+async function storeUpload(file) {
+  const data=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);
+    reader.onerror=()=>reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  const uploaded=await api('/api/assets','POST',{name:file.name,data});
+  if (!state.assets.some(a=>a.id===uploaded.id)) state.assets.unshift(uploaded);
+  return uploaded;
+}
+
+async function getUpload(file) {
+  return await findUpload(file)||await storeUpload(file);
+}
+
+async function upload(files,toDraft=true,purpose='product',withinBusy=false) {
+  if (toDraft&&draft?.kind==='sets') return startSetsUpload(files,purpose,withinBusy);
+  let added=0,duplicates=0;
+  for (const file of files) {
+    if (!validUpload(file)) continue;
+    let image=await findUpload(file);
+    if (image&&(!toDraft||projectHasAsset(image))) {duplicates++;continue;}
+    if (toDraft&&draft.assetIds.length>=6) {toast('每个企划最多使用 6 张商品图片');break;}
+    image||=await storeUpload(file);
+    if (toDraft) {
+      if (projectHasAsset(image)) {duplicates++;continue;}
+      draft.assetIds.push(image.id);
+      markDirty();
+    }
+    added++;
+  }
+  if (toDraft) await save();
+  render();
+  if (duplicates) toast(`${added?'已添加 '+added+' 张，':''}已跳过 ${duplicates} 张重复图片，同一图片只能添加一张`);
+  else if (added) toast('图片已保存到本机素材库');
+}
+
 
 function generationTimingView(j){
  const t=j.timing||{},duration=(a,b)=>{const ms=Date.parse(t[b])-Date.parse(t[a]);return Number.isFinite(ms)?(Math.max(0,ms)/1000).toFixed(2)+' 秒':'待完成';};
@@ -837,6 +1579,8 @@ function openImageTextEditor(jobId){const j=state.jobs.find(j=>j.id===jobId),a=a
 document.addEventListener('submit',async e=>{if(e.target.id!=='image-text-edit-form')return;e.preventDefault();const form=e.target,button=form.querySelector('[type="submit"]');if(button.disabled)return;button.disabled=true;form.querySelector('[role="alert"]').textContent='';try{const values=Object.fromEntries(new FormData(form));await api('/api/jobs/'+form.dataset.jobId+'/edit-text','POST',values);$('#dialog').close();await refresh();render();toast('文字修改已加入队列，完成后会显示为新图片，原图保留');}catch(error){form.querySelector('[role="alert"]').textContent=error.message;await loadImageEditPrice(form);}finally{button.disabled=false;}});
 let explorationSubmission=null;
 async function startPlanning(explore=false){
+ requireResolvedConflict();
+ let replyTicket=currentDraftTicket();
  if(planningProjects.has(draft.id)||draft.planningStatus==='running')throw Error('该企划正在策划，请等待完成。');
  if(explore&&(draft.kind!=='sets'||!state.settings.textReady))throw Error('探索新方向需要先配置文本模型。');
  if(explore&&isSampleProject(draft))throw Error('示例素材仅用于本地演示，请上传实际商品图片后探索新方向。');
@@ -847,9 +1591,11 @@ async function startPlanning(explore=false){
  if(draft.kind!=='video'){
   if(draft.planningMode==='free'){draft.freeTypes??=existingFreeTypes(draft);syncFreeTypes();if(!draft.freeTypes.length)throw Error('请先添加至少一种出图类型');}else applyPlanningCounts();
   if(draft.kind==='single'){draft.mainCount=1;draft.detailCount=0;}
-  draft.count=draft.mainCount+draft.detailCount;markDirty();
+  draft.count=draft.mainCount+draft.detailCount;markDirty(false);
  }
  await save();
+ if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+ if(unconfirmedPlanningInput(draft))throw Error('资料仍有未确认保存的修改，请保存完成后再策划。');
  if(explore){
   const sourceId=draft.id,sourceVersion=draft.updatedAt;
   if(explorationSubmission?.sourceId!==sourceId||explorationSubmission?.updatedAt!==sourceVersion)explorationSubmission={sourceId,updatedAt:sourceVersion,requestId:crypto.randomUUID()};
@@ -857,23 +1603,105 @@ async function startPlanning(explore=false){
   if(draft?.id!==sourceId||dirty||draft.updatedAt!==sourceVersion)throw Error('创建期间商品资料发生了修改，已保留你的修改，请再次探索。');
   explorationSubmission=null;
   draft=next;dirty=false;route='sets';skuDrawerProjectId=null;historyReplace('#sets/'+draft.id);
+  replyTicket=currentDraftTicket();
  }
- const targetId=draft.id;planningProjects.add(targetId);draft.planningStatus='running';draft.planningStartedAt=new Date().toISOString();planDrawerOpen=true;planningPending=true;render();
- let result;
- try{result=await api(`/api/projects/${targetId}/plan`,'POST',{});await refresh();if(draft?.id===targetId){draft=result;dirty=false;}}
- catch(error){await refresh();if(draft?.id===targetId)draft=structuredClone(state.projects.find(p=>p.id===targetId)||draft);throw error;}
- finally{planningProjects.delete(targetId);if(draft?.id===targetId){planningPending=false;render();}}
- toast(result.autoSubmission?.status==='blocked'?'策划已保存，自动执行未提交：'+result.autoSubmission.error:result.autoSubmission?.status==='queued'?'策划已保存，任务已自动加入队列':'方案已保存，请核对统一视觉指导及逐张参数');
+ if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();
+ return requestPlanning(draft);
 }
+function planningReviewPanel(project){
+ const review=planningReviews.get(project),request=planningRequests.get(project);
+ const error=request?.error,refreshError=request?.refreshError;
+ const notices=(error?'<p class="error-text" role="alert">'+esc(error)+'</p>':'')+
+  (refreshError?'<p role="status">状态刷新失败：'+esc(refreshError)+(request?.result||review?'。当前输入和已收到的策划结果已保留。':'。当前输入已保留。')+'</p>':'');
+ if(!review)return notices;
+ const result=review.result;
+ const textBlock=(title,value)=>value?'<h4>'+esc(title)+'</h4><pre>'+esc(typeof value==='string'?value:JSON.stringify(value,null,2))+'</pre>':'';
+ return notices+'<section class="planning-readonly" aria-label="策划成功结果（只读）"><h3>策划已成功 · 结果待核对</h3><p>基于提交时资料生成。当前输入和原有方案已保留，以下内容仅供查看。</p>'+textBlock('整套视觉指导',result.globalVisualDirection)+textBlock('策划依据',result.creativeStrategy?.selectionReason)+
+  (result.cards||[]).map((card,index)=>'<article><h4>'+esc((index+1)+'. '+(card.title||card.name||'策划任务'))+'</h4>'+textBlock('任务目的 / 构图',card.description||card.role)+textBlock('标题',card.lockedCopy?.headline)+textBlock('副标题',card.lockedCopy?.subheadline)+textBlock('参数文案',card.lockedCopy?.paramText)+textBlock('提示词',card.prompt)+textBlock('出图参数',[card.imgRatio&&'比例：'+card.imgRatio,card.size&&'尺寸：'+card.size,'张数：'+(card.imgNum||1)].filter(Boolean).join(' · '))+textBlock('参考图',(card.referenceAssetIds||[]).map((id,i)=>state.assets?.find(a=>a.id===id)?.name||'参考图 '+(i+1)).join('、'))+'</article>').join('')+'</section>';
+}
+function acceptPlanningResult(request,result){
+ if(!planningRequestCurrent(request))return false;
+ request.result=result;request.phase='succeeded';
+ if(planningMayReplace(request.project,request)){
+  draft=result;dirty=false;
+  // Keep the completed request associated with its adopted object for polling.
+  planningEdits.set(result,request.editVersion);request.project=result;request.ticket=currentDraftTicket();planningRequests.set(result,request);
+ }else{
+  planningReviews.set(request.project,{result:structuredClone(result),requestId:request.id});
+  request.project.planningStatus='ready';request.project.planningError='';
+ }
+ return true;
+}
+function finishPlanningRequest(request){
+ if(planningRequests.get(request.originalProject)===request)planningProjects.delete(request.originalProject.id);
+ if(activePlanningRequest===request){activePlanningRequest=null;planningPending=false;}
+}
+async function requestPlanning(project){
+ requireResolvedConflict(project);
+ if(draft!==project)throw ignoredDraftReply();
+ if(unconfirmedPlanningInput(project))throw Error('资料仍有未确认保存的修改，请保存完成后再策划。');
+ const request={id:Symbol('planning'),originalProject:project,project,ticket:currentDraftTicket(),editVersion:planningEditVersion(project),phase:'running'};
+ planningRequests.set(project,request);activePlanningRequest=request;
+ planningProjects.add(project.id);project.planningStatus='running';project.planningStartedAt=new Date().toISOString();planDrawerOpen=true;planningPending=true;render();
+ let result,originalError;
+ try{
+  result=await api('/api/projects/'+project.id+'/plan','POST',{});
+  if(!acceptPlanningResult(request,result))return;
+ }catch(error){
+  if(isIgnoredDraftReply(error)||!planningRequestCurrent(request))return;
+  originalError=error;
+  if(error.status===409&&error.message==='策划期间企划已修改，请重新生成方案。')error.message='策划期间资料已变化，请核对后重新策划';
+  request.phase='failed';request.error=error.message;
+  project.planningStatus='failed';project.planningError=error.message;
+ }finally{
+  if(request.phase==='running')request.phase='ignored';
+  finishPlanningRequest(request);
+  if(planningRequestCurrent(request))render();
+ }
+ // A state refresh cannot change whether the planning request succeeded.
+ if(!planningRequestCurrent(request))return;
+ try{await refresh();}catch(error){if(planningRequestCurrent(request)){request.refreshError=error.message;render();}}
+ if(!planningRequestCurrent(request))return;
+ if(originalError)throw originalError;
+ const message=planningReviews.has(project)?'策划已成功，当前输入已保留，请查看只读方案':result.autoSubmission?.status==='blocked'?'策划已保存，自动执行未提交：'+result.autoSubmission.error:result.autoSubmission?.status==='queued'?'策划已保存，任务已自动加入队列':project.kind==='clothing'?(result.planSource==='ai'?'场景策划完成':'本地场景草案已保存，可逐项编辑'):'方案已保存，请核对统一视觉指导及逐张参数';
+ toast(message+(request.refreshError?'；状态刷新失败，已收到的方案已保留':''));
+ return result;
+}
+function reconcilePlanningPoll(project,ticket,editAtStart,unsavedAtStart,latest){
+ if(draft!==project||!acceptsDraftReply(ticket)||!latest||latest.planningStatus==='running')return false;
+ const request=planningRequests.get(project);
+ // The POST owns completion while it is in flight, even if GET sees it first.
+ if(request?.phase==='running')return false;
+ if(unsavedAtStart||planningEditVersion(project)!==editAtStart||!planningMayReplace(project,request)){
+  if(latest.planningStatus==='ready'&&!planningReviews.has(project))planningReviews.set(project,{result:structuredClone(latest)});
+  project.planningStatus=latest.planningStatus;project.planningError=latest.planningError||'';
+ }else{draft=structuredClone(latest);dirty=false;}
+ if(!activePlanningRequest)planningPending=false;
+ render();return true;
+}
+
 async function generate(cardIds){
+ requireResolvedConflict();
+ const generatingDraft=draft,replyTicket=currentDraftTicket();
  if(draft?.cards?.some(c=>c.selected&&(!cardIds||cardIds.includes(c.id))&&c.referenceNeedsReview))throw Error('商品参考图已移除，请重新策划或更新该图方案后再生成。');
  if(draft?.kind==='sets'&&draft.multiSku&&draft.cards.some(c=>c.selected&&(!cardIds||cardIds.includes(c.id))&&(c.skuNeedsRewrite||/【当前展示 SKU】/.test(c.prompt||''))))throw new Error('展示 SKU 已更改，请先点击“更新该图方案”，确认新构图后再生成。');
  if(generationFeedback(cardIds?.length===1?cardIds[0]:null)?.disabled){toast('生成任务正在处理中，请等待完成');return;}
  generationSubmitting=draft.id;updateGenerationFeedback();
- try{prepareModelAction('generate');await save();const submission=cardIds?{cardIds}:{};if(draft.kind==='sets')submission.updatedAt=draft.updatedAt;await api(`/api/projects/${draft.id}/generate`,'POST',submission);await refresh();if(draft.kind==='sets'&&!dirty){draft=structuredClone(state.projects.find(p=>p.id===draft.id)||draft);}if(draft.kind==='aplus')aplusResultTab='results';render();toast('任务已加入本机队列，可以继续编辑或离开此页');}
+ try{prepareModelAction('generate');await save();if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();const submission=cardIds?{cardIds}:{};if(draft.kind==='sets')submission.updatedAt=draft.updatedAt;await api(`/api/projects/${draft.id}/generate`,'POST',submission);if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();await refresh();if(draft===generatingDraft&&acceptsDraftReply(replyTicket)&&draft.kind==='sets'&&!dirty&&!hasSaveConflict(generatingDraft)){draft=structuredClone(state.projects.find(p=>p.id===draft.id)||draft);}if(draft.kind==='aplus')aplusResultTab='results';render();toast('任务已加入本机队列，可以继续编辑或离开此页');}
  finally{generationSubmitting=null;updateGenerationFeedback();}
 }
 document.addEventListener('input',e=>{const el=e.target;if(!draft)return;if(el.dataset.skuField){const sku=draft.skus.find(s=>s.id===el.dataset.sku);if(sku){sku[el.dataset.skuField]=el.value;markDirty();}}});
+document.addEventListener('change',e=>{
+  const {purchaseAudience}=e.target.dataset;
+  if(draft?.kind!=='sets'||!purchaseAudience)return;
+  const choice=draft.purchaseAudience||{};
+  const primaryId=purchaseAudience==='primary'?e.target.value:choice.primaryId;
+  const secondaryId=purchaseAudience==='secondary'?e.target.value:choice.secondaryId;
+  draft.purchaseAudience=primaryId?{primaryId,secondaryId:secondaryId&&secondaryId!==primaryId?secondaryId:null}:null;
+  markDirty();
+  render();
+  document.querySelector(`[data-purchase-audience="${purchaseAudience}"]`)?.focus();
+});
 document.addEventListener('change',e=>{const el=e.target;if(!draft)return;if(el.hasAttribute('data-multi-sku')){draft.multiSku=el.checked;skuDrawerProjectId=el.checked?draft.id:null;if(el.checked)planDrawerOpen=false;draft.skus||=[];if(el.checked&&!draft.skus.length)draft.skus.push({id:crypto.randomUUID(),name:'规格 1',assetIds:draft.assetIds.filter(id=>draft.assetPurposes?.[id]!=='spec'),specs:'',material:'',temperatureRange:''});for(const c of draft.cards){c.skuIds=draft.skus.map(s=>s.id);c.referenceAssetIds=[...new Set(draft.skus.flatMap(s=>s.assetIds))];if(el.checked)syncTaskSkuText(c,draft,true);}markDirty();render();}if(el.dataset.skuImage){const sku=draft.skus.find(s=>s.id===el.dataset.skuImage);sku.assetIds=el.checked?[...new Set([...sku.assetIds,el.dataset.id])]:sku.assetIds.filter(id=>id!==el.dataset.id);for(const c of draft.cards){c.referenceAssetIds=[...new Set(draft.skus.filter(s=>c.skuIds?.includes(s.id)).flatMap(s=>s.assetIds))];if(c.skuIds?.includes(sku.id))syncTaskSkuText(c,draft,true);}markDirty();render();}if(el.dataset.taskSku){const c=draft.cards.find(c=>c.id===el.dataset.taskSku);if(!Array.isArray(c.planSkuIds)&&!c.skuNeedsRewrite)c.planSkuIds=[...(c.skuIds||[])];c.skuIds=el.checked?[...new Set([...(c.skuIds||[]),el.dataset.id])]:(c.skuIds||[]).filter(id=>id!==el.dataset.id);c.referenceAssetIds=[...new Set(draft.skus.filter(s=>c.skuIds.includes(s.id)).flatMap(s=>s.assetIds))];syncTaskSkuText(c,draft);markDirty();render();}if(el.dataset.key==='selected'&&draft.multiSku)render();});
 document.addEventListener('input',e=>{const el=e.target;if(draft?.kind==='sets'&&el.dataset.setsCopy){const c=draft.cards.find(card=>card.id===el.dataset.id);if(c){c.lockedCopy={headline:'',subheadline:'',paramText:'',...c.lockedCopy,[el.dataset.setsCopy]:el.value};c.copyLocked=false;markDirty();}return;}if(draft?.kind==='sets'&&el.hasAttribute('data-sets-specs')){draft.confirmedSpecs=el.value.split('\n').filter(s=>s.trim()).map(line=>{const [skuId,label,value]=line.split('|').map(s=>s.trim());return {skuId:skuId||null,label:label||'',value:value||''};});markDirty();return;}if(el.dataset.directionCount&&draft){draft.directionCounts||=Object.fromEntries(state.config.directions.map(d=>[d.id,['poster','benefit','scene','hand','angles'].includes(d.id)?1:0]));draft.directionCounts[el.dataset.directionCount]=Math.max(0,Math.min(10,Number(el.value)||0));markDirty();}if(el.dataset.purpose&&draft){if(draft.kind==='sets'&&el.value==='product'&&draft.assetPurposes?.[el.dataset.purpose]==='spec'){const project=draft;el.value='spec';if(!busy)withBusy(()=>saveSetsReferences(project,[el.dataset.purpose],'product')).catch(error=>toast(error.message));return;}draft.assetPurposes||={};draft.assetPurposes[el.dataset.purpose]=el.value;if(el.value==='spec')draft.cards.forEach(c=>{c.referenceAssetIds=(c.referenceAssetIds||draft.assetIds).filter(k=>k!==el.dataset.purpose);});markDirty();render();}if(el.dataset.taskRef&&draft){const c=draft.cards.find(c=>c.id===el.dataset.taskRef);c.referenceAssetIds||=draft.assetIds.filter(k=>draft.assetPurposes?.[k]!=='spec');c.referenceAssetIds=el.checked?[...new Set([...c.referenceAssetIds,el.dataset.id])]:c.referenceAssetIds.filter(k=>k!==el.dataset.id);markDirty();}if(el.dataset.field&&draft){const k=el.dataset.field;if(k==='temperatureRange'&&el.tagName==='SELECT'){if(el.value==='__custom__'){customTemperatureProject=draft.id;render();document.querySelector('[aria-label="自定义温度范围"]')?.focus();return;}customTemperatureProject=null;draft.temperatureRange=el.value;markDirty();render();return;}if(k==='material'&&el.value==='__custom__'){customMaterialOpen=true;render();document.querySelector('[aria-label="自定义材质"]')?.focus();return;}if(k==='material'&&el.tagName==='SELECT')customMaterialOpen=false;if(k==='style'){if(draft.kind==='sets')updateManualStyle(draft,el.value);else draft.selectedStyleDirectionId=el.value.trim()?'custom':null;}draft[k]=el.type==='checkbox'?el.checked:['mainCount','detailCount'].includes(k)?Math.max(0,Math.min(25,Number(el.value)||0)):['count'].includes(k)?Math.min(16,Math.max(1,Number(el.value)||1)):el.value;if(['mainCount','detailCount'].includes(k)){applyPlanningCounts();el.value=draft[k];}if(k==='market'){draft.platform=state.config.markets[draft.market][0];markDirty();render();}else{markDirty();if(k==='planningMode'&&draft.planningMode!=='free'&&draft.executionMode==='quick')draft.executionMode='confirm';if(['mode','ratio','textMode','planningMode','executionMode','categoryTemplate'].includes(k)||(k==='material'&&el.tagName==='SELECT'))render();}}if(el.dataset.card&&draft){const c=draft.cards.find(x=>x.id===el.dataset.card);if(c){c[el.dataset.key]=el.type==='checkbox'?el.checked:['imgNum'].includes(el.dataset.key)?Number(el.value):el.value;if(el.dataset.key==='title'){const title=el.closest('.collapsible-plan-card')?.querySelector('.plan-task-title');if(title)title.textContent=el.value;}if(el.dataset.key==='description')c.role=el.value;if(el.dataset.key==='imgRatio'){c.size=resizedTaskSize(c.size,el.value);}markDirty();if(el.dataset.key==='imgRatio')render();}}});
 document.addEventListener('change',e=>{if(!['upload','library-upload','sets-spec-upload'].includes(e.target.id))return;const input=e.target,files=[...input.files];input.value='';if(!files.length)return;upload(files,input.id!=='library-upload',input.id==='sets-spec-upload'?'spec':'product').catch(error=>{render();toast(error.message);});});
@@ -881,9 +1709,19 @@ document.addEventListener('dragover',e=>{if(e.target.closest('#dropzone')){e.pre
 document.addEventListener('dragleave',e=>e.target.closest('#dropzone')?.classList.remove('dragging'));
 document.addEventListener('drop',e=>{if(e.target.closest('#dropzone')){e.preventDefault();upload([...e.dataTransfer.files]).catch(e=>toast(e.message));}});
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action;try{
+  if(a==='review-copy-conflict'){if(busy)return;await withBusy(()=>openCopyReview(b.dataset.id));return;}
+  if(a==='confirm-copy-conflict'){if(busy)return;await withBusy(()=>submitCopyReview());return;}
+  if(a==='view-server-content'){await viewServerContent();return;}
+  if(a==='toggle-server-content'){const view=savedContentView(draft);view.expanded=!view.expanded;renderServerContentPanel();return;}
+  if(conflictBlockedActions.has(a))requireResolvedConflict();
+  if(a==='prepare-server-content'){await prepareServerContent();return;}
+  if(a==='cancel-server-content'){cancelServerContent();return;}
+  if(a==='confirm-server-content'){confirmServerContent();return;}
+  if(preparingServerContent()&&!['open-sets-visual','close-sets-visual','analysis-monitor','visual-monitor'].includes(a))return;
   if(a==='open-sets-visual'||a==='close-sets-visual'){if(draft?.kind!=='sets')return;setsVisualOpen=a==='open-sets-visual';if(setsVisualOpen)planDrawerOpen=false;render();return;}
-  else if(a==='research'){await withBusy(async()=>{await save();const targetId=draft.id;const result=await api('/api/projects/'+targetId+'/research','POST',{});if(draft?.id===result.id)draft.webResearch=result.webResearch;await refresh();render();showResearch(result);});}
-  else if(a==='view-research'){showResearch(draft);}
+  else if(a==='generate-sets-strategy'||a==='choose-sets-strategy'){
+    await runSetsStrategy(a==='generate-sets-strategy'?'strategy':'select-strategy',b.dataset.id);
+  }
   else if(a==='apply-visual-review'){
     const j=state.jobs.find(x=>x.id===b.dataset.id),r=j?.visualReview;
     if(!j||r?.status!=='succeeded'||r.resultId!==j.resultId||!r.suggestedEdit||!(r.verdict==='needs_revision'||r.issues.length>0))throw Error('检查报告已过期，请重新检查当前图片。');
@@ -892,7 +1730,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
     form.querySelector('[role="status"]').textContent='已带入检查建议，可修改后生成。原图与商品参考图会共同用于编辑。';
   }
   else if(a==='visual-review'){const j=state.jobs.find(x=>x.id===b.dataset.id);if(j.visualReview?.status==='succeeded'){showVisualReview(j);return;}if(j.visualReview?.status==='running')return;b.disabled=true;b.textContent='检查中…';try{await api('/api/jobs/'+j.id+'/visual-review','POST',{});await refresh();render();showVisualReview(state.jobs.find(x=>x.id===j.id));}finally{b.disabled=false;}}
-  else if(a==='review-marketing'){if(busy)return;await withBusy(async()=>{await save();const targetId=draft.id;const result=await api('/api/projects/'+targetId+'/review-marketing','POST',{cardId:b.dataset.id,updatedAt:draft.updatedAt});if(draft?.id===targetId&&dirty){draft.updatedAt=result.updatedAt;await save();render();toast('优化期间你修改了方案，已保留修改，请重新检查');return;}await refresh();if(draft?.id===targetId){draft=result;dirty=false;render();}const check=result.marketingReview?.checks?.find(c=>c.cardId===b.dataset.id);toast(check?.status==='rewrite'?'营销方案已重写，请检查后单独生成':'营销方案检查通过，原构图保留');});}else if(a==='rewrite-sku-task'){if(busy)return;await withBusy(async()=>{if(!state.settings.textReady)throw new Error('请先配置文本模型接口');const targetId=draft.id;await save();b.disabled=true;b.textContent='正在重写方案…';try{const result=await api('/api/projects/'+targetId+'/rewrite-sku-task','POST',{cardId:b.dataset.id});if(draft?.id===targetId&&dirty){draft.updatedAt=result.updatedAt;await save();render();toast('更新期间你修改了方案，已保留修改，请再次更新');return;}await refresh();if(draft?.id===targetId){draft=result;dirty=false;render();}toast('该图方案已按当前 SKU 完整更新，请检查后生成');}finally{b.disabled=false;b.textContent='✧ 更新该图方案';}});}else if(a==='recommend-skus'){if(busy)return;await withBusy(async()=>{if(!state.settings.textReady)throw new Error('请先配置文本模型接口');await save();const targetId=draft.id;b.disabled=true;b.textContent='正在推荐…';try{const result=await api('/api/projects/'+targetId+'/recommend-skus','POST',{});await refresh();if(draft?.id===targetId){draft=result;dirty=false;render();}toast('已推荐 SKU 分配并同步画面描述，可继续手动调整');}finally{b.disabled=false;b.textContent='✧ 智能推荐 SKU';}});}else if(a==='open-sku-drawer'){if(!draft?.multiSku)return;skuDrawerProjectId=draft.id;planDrawerOpen=false;render();}
+  else if(a==='review-marketing'){if(busy)return;await withBusy(async()=>{await save();const targetId=draft.id;const result=await api('/api/projects/'+targetId+'/review-marketing','POST',{cardId:b.dataset.id,updatedAt:draft.updatedAt});if(draft?.id===targetId&&hasSaveConflict()){render();return;}if(draft?.id===targetId&&dirty){draft.updatedAt=result.updatedAt;await save();render();toast('优化期间你修改了方案，已保留修改，请重新检查');return;}await refresh();if(draft?.id===targetId&&!hasSaveConflict()){draft=result;dirty=false;render();}const check=result.marketingReview?.checks?.find(c=>c.cardId===b.dataset.id);toast(check?.status==='rewrite'?'营销方案已重写，请检查后单独生成':'营销方案检查通过，原构图保留');});}else if(a==='rewrite-sku-task'){if(busy)return;await withBusy(async()=>{if(!state.settings.textReady)throw new Error('请先配置文本模型接口');const targetId=draft.id;await save();b.disabled=true;b.textContent='正在重写方案…';try{const result=await api('/api/projects/'+targetId+'/rewrite-sku-task','POST',{cardId:b.dataset.id});if(draft?.id===targetId&&hasSaveConflict()){render();return;}if(draft?.id===targetId&&dirty){draft.updatedAt=result.updatedAt;await save();render();toast('更新期间你修改了方案，已保留修改，请再次更新');return;}await refresh();if(draft?.id===targetId&&!hasSaveConflict()){draft=result;dirty=false;render();}toast('该图方案已按当前 SKU 完整更新，请检查后生成');}finally{b.disabled=false;b.textContent='✧ 更新该图方案';}});}else if(a==='recommend-skus'){if(busy)return;await withBusy(async()=>{if(!state.settings.textReady)throw new Error('请先配置文本模型接口');await save();const targetId=draft.id;b.disabled=true;b.textContent='正在推荐…';try{const result=await api('/api/projects/'+targetId+'/recommend-skus','POST',{});await refresh();if(draft?.id===targetId&&!hasSaveConflict()){draft=result;dirty=false;render();}toast('已推荐 SKU 分配并同步画面描述，可继续手动调整');}finally{b.disabled=false;b.textContent='✧ 智能推荐 SKU';}});}else if(a==='open-sku-drawer'){if(!draft?.multiSku)return;skuDrawerProjectId=draft.id;planDrawerOpen=false;render();}
   else if(a==='close-sku-drawer'){skuDrawerProjectId=null;render();document.querySelector('[data-action="open-sku-drawer"]')?.focus();}
   else if(a==='sku-add'){if(!draft?.multiSku)return;draft.skus||=[];if(draft.skus.length>=6)throw new Error('最多添加 6 个 SKU');draft.skus.push({id:crypto.randomUUID(),name:'规格 '+(draft.skus.length+1),assetIds:[],specs:'',material:'',temperatureRange:''});markDirty();render();}
   else if(a==='sku-remove'){draft.skus=draft.skus.filter(s=>s.id!==b.dataset.id);for(const c of draft.cards){c.skuIds=(c.skuIds||[]).filter(id=>id!==b.dataset.id);c.referenceAssetIds=[...new Set(draft.skus.filter(s=>c.skuIds.includes(s.id)).flatMap(s=>s.assetIds))];}markDirty();render();}
@@ -916,6 +1754,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   else if(a==='open-tool'){if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(b.dataset.kind))await newProject(b.dataset.kind);else location.hash=b.dataset.kind;}
   else if(a==='save'){await save();toast('企划已保存到本机');}
   else if(a==='use-sample'){if(!draft.assetIds.includes('sample-product')&&draft.assetIds.length<6)draft.assetIds.push('sample-product');if(!draft.product)draft.product='晨间随行杯';if(!draft.brief)draft.brief='绿色随行杯原创插画；容量、材质和性能待确认。';markDirty();render();}
+  else if(a==='sets-upload-retry'||a==='sets-upload-dismiss'){if(busy||!setsUploadBatch?.failed||setsUploadBatch.projectId!==draft?.id)return;if(a==='sets-upload-retry')await runSetsUpload(draft,setsUploadBatch);else{clearSetsUploadBatch();render();}}
   else if(a==='remove-ref'){detachProductReference(draft,b.dataset.id);markDirty();render();}
   else if(a==='clear-visual-preference'){draft.style='';if(draft.kind==='sets'){draft.styleManual='';draft.selectedStyleDirection=null;}draft.selectedStyleDirectionId=null;markDirty();render();}
   else if(a==='choose-style'){if(draft.kind==='sets')updateManualStyle(draft,b.dataset.style);else{draft.style=b.dataset.style;draft.selectedStyleDirectionId='custom';}markDirty();render();}
@@ -954,7 +1793,7 @@ await save();location.href=`/api/projects/${draft.id}/export`;}
   else if(a==='close-dialog')$('#dialog').close();
 }catch(e){toast(e.message);}});
 window.addEventListener('hashchange',()=>{if(globalThis.ShelfieWorkspaceSwitching||workspaceSuspended)return;navigate().catch(e=>toast(e.message));});
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(hasUnsavedInput()){e.preventDefault();e.returnValue='';}});
 function aplusDefaults(){return (state.config.aplusModules||[]).filter(m=>['aplus-hero','aplus-benefit','aplus-craft','aplus-scene','aplus-spec'].includes(m.id)).map(m=>({...m,id:crypto.randomUUID(),typeId:m.id,count:1}));}
 let aplusDirectionsExpanded=false;
 function aplusControls(p){
@@ -977,7 +1816,7 @@ document.addEventListener('keydown',e=>{const combo=e.target.closest('.aplus-sty
 function aplusWorkbench(){
  const p=draft,refs=p.assetIds.map(k=>asset(k)).filter(Boolean);
  const step=(n,title,body)=>`<section class="aplus-step"><h3 class="workflow-step-title"><b class="workflow-step-number">${n}</b>${title}${n===1?btn('aplus-reset','↺','parameter-reset','title="重置参数" aria-label="重置参数"'):''}</h3>${body}</section>`;
- const upload=`    <div class="field"><span>商品图片 <small>${refs.length} / 6</small></span><div class="upload-area sets-product-upload ${refs.length?'has-images':''}" id="dropzone"><div class="upload-preview-grid">${refs.map(a=>`<div class="upload-preview-item"><button class="upload-preview-open m-zoom" data-action="preview" data-id="${a.id}" aria-label="预览 ${esc(a.name)}"><img src="${a.url}" alt="${esc(a.name)}" title="${esc(a.name)}" width="160" height="160" decoding="async"></button><button class="upload-preview-remove" title="移除此图片" aria-label="移除 ${esc(a.name)}" data-action="remove-ref" data-id="${a.id}">×</button><select class="asset-purpose" data-purpose="${a.id}" aria-label="${esc(a.name)}的图片用途"><option value="product" ${p.assetPurposes?.[a.id]!=='spec'?'selected':''}>商品图</option><option value="spec" ${p.assetPurposes?.[a.id]==='spec'?'selected':''}>参数图</option></select></div>`).join('')}${refs.length<6?setsUploadTile():''}</div>${refs.length===0?'<div class="sets-upload-help"><small>商品图 · 用于生成；参数图 · 仅提取资料</small><small>JPG / PNG / WebP · 单张 ≤ 10MB</small></div>':''}</div></div>`;
+ const upload=`    <div class="field"><span>商品图片 <small>${refs.length} / 6</small></span><div class="upload-area sets-product-upload ${refs.length?'has-images':''}" id="dropzone"><div class="upload-preview-grid">${refs.map(a=>`<div class="upload-preview-item"><button class="upload-preview-open m-zoom" data-action="preview" data-id="${a.id}" aria-label="预览 ${esc(a.name)}"><img src="${esc(setsPreviewProjectId===p.id?setsPreviewUrls.get(a.id)||a.url:a.url)}" alt="${esc(a.name)}" title="${esc(a.name)}" width="160" height="160" decoding="async"></button><button class="upload-preview-remove" title="移除此图片" aria-label="移除 ${esc(a.name)}" data-action="remove-ref" data-id="${a.id}">×</button><select class="asset-purpose" data-purpose="${a.id}" aria-label="${esc(a.name)}的图片用途"><option value="product" ${p.assetPurposes?.[a.id]!=='spec'?'selected':''}>商品图</option><option value="spec" ${p.assetPurposes?.[a.id]==='spec'?'selected':''}>参数图</option></select></div>`).join('')}${setsUploadBatch?.projectId===p.id?setsUploadPreviews(p,setsUploadBatch):refs.length<6?setsUploadTile():''}</div>${refs.length===0?'<div class="sets-upload-help"><small>商品图 · 用于生成；参数图 · 仅提取资料</small><small>JPG / PNG / WebP · 单张 ≤ 10MB</small></div>':''}</div></div>`;
  const facts=`<div class="two-cols product-identity">${field('商品名称',`<input data-field="product" value="${esc(p.product)}" maxlength="120" placeholder="填写商品名称">`)}${materialField(p)}</div><div class="row spread"><span>核心卖点、适用人群、场景与参数</span>${btn('analyze','✧ AI智能帮写','text-button')}</div><textarea data-field="brief" rows="7" placeholder="填写已确认的商品特点、适用人群、使用场景和具体参数">${esc(p.brief)}</textarea><small>${esc(analysisLabel(p))}</small>`;
  const market=`<div class="two-cols">${field('目标市场',select('market',Object.keys(state.config.markets),p.market))}${field('销售平台',select('platform',state.config.markets[p.market],p.platform))}${field('文案语言',select('language',state.config.languages,p.language))}${field('视觉风格',`${aplusStyleDropdown(p)}`)}</div>`;
  const modules=aplusControls(p);
@@ -1008,13 +1847,14 @@ document.addEventListener('click',e=>{
   draft.freeTypes.sort((a,b)=>{const rank=t=>t.typeId==='custom'?catalog.length:catalog.findIndex(m=>m.id===t.typeId);return rank(a)-rank(b);});draft.planningMode='free';syncFreeTypes();markDirty();render();
 });
 
-function clothingContext(){return {get draft(){return draft},get state(){return state},esc,imageModelLabel,field,select,btn,newProject,materialField,styleExploration,analysisLabel,modelConnectionStatus,planDrawer,galleryToolbar,galleryContent,resultsHeader,markDirty,render,save,refresh,api,modal,toast,withBusy,generate,setGallerySource(value){gallerySource=value},setDraft(p){draft=p;dirty=false},setPlanOpen(v){planDrawerOpen=v},get busy(){return busy},isCurrent(id){return draft?.id===id},setPlanning(id,value){if(value)planningProjects.add(id);else planningProjects.delete(id)}};}
+function clothingContext(){return {get draft(){return draft},get state(){return state},esc,imageModelLabel,field,select,btn,newProject,materialField,styleExploration,analysisLabel,modelConnectionStatus,planDrawer,galleryToolbar,galleryContent,resultsHeader,markDirty,render,save,refresh,api,modal,toast,withBusy,generate,setGallerySource(value){gallerySource=value},setDraft(p){draft=p;dirty=false},setPlanOpen(v){planDrawerOpen=v},get busy(){return busy},requestPlanning,planningReviewPanel,isCurrent(id){return draft?.id===id},setPlanning(id,value){if(value)planningProjects.add(id);else planningProjects.delete(id)}};}
 bindClothing(clothingContext());
 globalThis.ShelfieReplica?.bind(clothingContext());
-await refresh();if(!globalThis.ShelfieWorkspaceSwitching)await navigate({refreshCompleted:true});
+// Navigation fetches state; only the lab route needs a separate shared-state fetch.
+if(location.hash.split('/')[0]==='#sets-lab')await refresh();if(!globalThis.ShelfieWorkspaceSwitching)await navigate({refreshCompleted:true});
 let statePollPending=false;
 const resultPollMarkup=new WeakMap();
-setInterval(async()=>{if(workspaceSuspended||location.hash.split('/')[0]==='#sets-lab'||statePollPending||document.hidden)return;statePollPending=true;try{const hadPlanning=draft?.planningStatus==='running';const active=hadPlanning||state.projects.some(p=>p.planningStatus==='running')||[...state.jobs,...(state.talentJobs||[])].some(j=>['queued','running'].includes(j.status)||j.visualReview?.status==='running');if(!active)return;await refresh();if(hadPlanning&&draft&&!dirty){const latest=state.projects.find(p=>p.id===draft.id);if(latest&&latest.planningStatus!=='running'){draft=structuredClone(latest);planningPending=false;render();}}globalThis.ShelfieTalents?.refresh(clothingContext());if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){if(route==='aiediting')globalThis.ShelfieEditing.refresh();if(route==='whitebg')globalThis.ShelfieWhitebg.refresh();if(route==='retouch')globalThis.ShelfieRetouch.refresh();if(route==='anyedit')globalThis.ShelfieAnyedit.refresh();if(route==='smart')globalThis.ShelfieSmart.refresh();if(route==='replica')globalThis.ShelfieReplica.refresh();if(route==='clothing')refreshGallery();const el=$('#project-results');if(el&&(draft?.kind!=='aplus'||aplusResultTab==='results')){const markup=projectResultsView();if(resultPollMarkup.get(el)!==markup){el.innerHTML=markup;resultPollMarkup.set(el,markup);}}updateGenerationFeedback();}else if(['history','home','assets','my'].includes(route)&&!(route==='my'&&location.hash.split('/')[1]==='profile'))render();}catch{}finally{statePollPending=false;}},1500);
+setInterval(async()=>{if(workspaceSuspended||preparingServerContent()||location.hash.split('/')[0]==='#sets-lab'||statePollPending||document.hidden)return;const pollDraft=draft,pollTicket=currentDraftTicket(),pollEditVersion=planningEditVersion(pollDraft),pollUnsaved=unconfirmedPlanningInput(pollDraft);statePollPending=true;try{const hadPlanning=draft?.planningStatus==='running';const active=hadPlanning||state.projects.some(p=>p.planningStatus==='running')||[...state.jobs,...(state.talentJobs||[])].some(j=>['queued','running'].includes(j.status)||j.visualReview?.status==='running');if(!active)return;await refresh();if(!acceptsDraftReply(pollTicket))return;if(hadPlanning)reconcilePlanningPoll(pollDraft,pollTicket,pollEditVersion,pollUnsaved,state.projects.find(p=>p.id===pollDraft.id));globalThis.ShelfieTalents?.refresh(clothingContext());if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){if(route==='aiediting')globalThis.ShelfieEditing.refresh();if(route==='whitebg')globalThis.ShelfieWhitebg.refresh();if(route==='retouch')globalThis.ShelfieRetouch.refresh();if(route==='anyedit')globalThis.ShelfieAnyedit.refresh();if(route==='smart')globalThis.ShelfieSmart.refresh();if(route==='replica')globalThis.ShelfieReplica.refresh();if(route==='clothing')refreshGallery();const el=$('#project-results');if(el&&(draft?.kind!=='aplus'||aplusResultTab==='results')){const markup=projectResultsView();if(resultPollMarkup.get(el)!==markup){el.innerHTML=markup;resultPollMarkup.set(el,markup);}}updateGenerationFeedback();}else if(['history','home','assets','my'].includes(route)&&!(route==='my'&&location.hash.split('/')[1]==='profile'))render();}catch{}finally{statePollPending=false;}},1500);
 
 
 

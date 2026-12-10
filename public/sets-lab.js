@@ -134,6 +134,14 @@ async function refresh(){state=await api('/api/state');if(draft?.id)draft=state.
 async function create(){draft=await api('/api/sets-lab/projects','POST',{kind:'setsLab',name:'策略实验 · 新商品',planningMode:'free',freeTypes:[],executionMode:'confirm',researchEnabled:true,visualReviewEnabled:true,mode:'live'});history.replaceState(null,'','#sets-lab/'+draft.id);await refresh();}
 function capture(){if(!draft)return;root.querySelectorAll('[data-field]').forEach(el=>{const key=el.dataset.field;if(key==='style'){updateManualStyle(draft,el.value);return;}if(key==='brief'&&el.value===briefConfirmationView(draft.brief,state.projects.find(p=>p.id===draft.id)))return;if(key==='setsConfirmation'&&el.value===confirmationLines(draft[key]).join('\n'))return;draft[key]=el.type==='checkbox'?el.checked:el.value;});root.querySelectorAll('[data-card]').forEach(el=>{const c=draft.cards.find(c=>c.id===el.dataset.card);if(el.dataset.copy){c.lockedCopy??={headline:'',sellingLine:'',paramText:''};if(c.lockedCopy[el.dataset.copy]!==el.value)c.copyLocked=false;c.lockedCopy[el.dataset.copy]=el.value;}else c[el.dataset.key]=el.type==='checkbox'?el.checked:el.value;});}
 async function save(){if(!draft)return;capture();draft=await api(endpoint(),'PUT',draft);state.projects=state.projects.map(p=>p.id===draft.id?draft:p);}
+export async function saveBeforePageRefresh(){
+  if(!workspaceActive||!draft)return;
+  capture();
+  const saved=state.projects.find(p=>p.id===draft.id);
+  if(JSON.stringify(draft)===JSON.stringify(saved))return;
+  if(busy||draft.planningStatus==='running')throw Error('请等当前操作完成后，再刷新页面。');
+  await save();
+}
 async function run(fn,{refreshState=true,action=''}={}){if(busy||draft?.planningStatus==='running')return;busy=true;notice='';noticeError=false;capture();if(action==='plan'){planningFeedback={projectId:draft.id,status:'running'};drawerOpen=true;visualWindowOpen=false;}render();try{await fn();if(refreshState)await refresh();if(action==='plan')planningFeedback={projectId:draft.id,status:'succeeded'};}catch(e){notice=e.message;noticeError=true;if(action==='plan')planningFeedback={projectId:draft.id,status:'failed',error:e.message};try{await refresh();}catch{}}finally{busy=false;render();}}
 const input=(key,label,type='text')=>`<label>${label}<input data-field="${key}" type="${type}" value="${esc(draft[key])}"></label>`;
 const area=(key,label,hint='')=>`<label>${label}<textarea data-field="${key}" rows="${key==='brief'?10:5}">${esc(key==='setsConfirmation'?confirmationLines(draft[key]).join('\n'):key==='brief'?briefConfirmationView(draft[key],state.projects.find(p=>p.id===draft.id)):key==='style'?manualStyle(draft):draft[key])}</textarea>${hint?`<small>${hint}</small>`:''}</label>`;

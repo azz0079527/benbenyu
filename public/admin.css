@@ -119,6 +119,9 @@ body[data-account-role=user] a[href="#settings"]{display:none}
 
 [data-tool-models] select{min-width:180px;max-width:300px}[data-tool-models] input{width:140px}[data-tool-models] .mg-table{min-width:1000px}[data-tool-models] td small{display:block;color:#7a8ba2;margin-top:6px}
 
+.admin-recognition-stage{display:inline-block;margin-top:5px;padding:2px 8px;border:1px solid;border-radius:5px;font-size:12px;font-weight:700;line-height:1.5;white-space:nowrap}
+.admin-recognition-stage.appearance{background:#e7f4ff;color:#134780;border-color:#b7d8f4}
+.admin-recognition-stage.spec{background:#fff1d6;color:#744507;border-color:#eac77f}
 .provider-tool-filters{display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin:18px 0}.provider-tool-filters label{display:grid;gap:6px;font-size:13px;color:#536783}.provider-tool-filters select{min-width:180px;padding:9px;border:1px solid #dce3ec;border-radius:6px;background:white}.provider-tool-filters>span{align-self:center}@media(max-width:600px){.provider-tool-filters label{width:100%}.provider-tool-filters select{width:100%}}
 
 .provider-tool-bindings{border:1px solid #dce3ec;border-radius:8px;margin-top:18px;padding:14px}.provider-tool-bindings[hidden]{display:none}.provider-tool-bindings label{display:block;margin:10px 0}.provider-tool-bindings small{display:block;color:#7a8ba2;font-size:11px;margin:4px 0 0 22px}.provider-tool-uses{max-width:360px;line-height:1.6}
@@ -133,4 +136,13 @@ body[data-account-role=user] a[href="#settings"]{display:none}
 
 .cost-date-picker{width:min(700px,calc(100vw - 32px));box-sizing:border-box}.cost-date-inputs{display:flex;align-items:center;gap:12px}.cost-date-inputs label{flex:1;min-width:0}.cost-date-inputs input{width:100%;box-sizing:border-box}.cost-calendar-nav{display:flex;align-items:center;gap:8px;margin:18px 0 8px}.cost-calendar-nav span{flex:1;text-align:center;font-size:12px;color:#62789c}.cost-calendar-nav button{padding:6px 10px;border:1px solid #dce3ec;border-radius:6px;background:white;cursor:pointer}.cost-calendars{display:grid;grid-template-columns:1fr 1fr;gap:22px}.cost-calendars h3{text-align:center;font-size:14px;margin:8px 0 16px}.cost-calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}.cost-calendar-grid span{font-size:12px;color:#62789c;padding:5px 0}.cost-calendar-grid button{border:0;border-radius:5px;background:transparent;color:#263c5b;min-height:34px;cursor:pointer}.cost-calendar-grid button:hover{background:#e6eeff}.cost-calendar-grid .outside{color:#c4cbd6;cursor:default}.cost-calendar-grid .in-range{background:#e9f0ff}.cost-calendar-grid .selected{background:#2563eb;color:white}.cost-date-picker [data-error]{color:#b42318}@media(max-width:600px){.cost-calendars{grid-template-columns:1fr;gap:12px}.cost-date-inputs{gap:6px}.cost-date-picker{max-height:90vh;overflow:auto}.cost-calendar-nav{gap:4px}}
 
-.admin-page [data-cost-pagination] .cost-pagination-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.admin-page [data-cost-pagination] .cost-page-size{display:flex;flex-direction:row;align-items:center;gap:8px;white-space:nowrap;margin:0 8px 0 0}.admin-page [data-cost-pagination] .cost-page-size select{width:auto;margin:0}.admin-page [data-cost-pagination] .cost-pagination-actions button{margin-left:0}
+.admin-page :is([data-cost-pagination],[data-task-pagination]) .cost-pagination-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}.admin-page :is([data-cost-pagination],[data-task-pagination]) .cost-page-size{display:flex;flex-direction:row;align-items:center;gap:8px;white-space:nowrap;margin:0 8px 0 0}.admin-page :is([data-cost-pagination],[data-task-pagination]) .cost-page-size select{width:auto;margin:0}.admin-page :is([data-cost-pagination],[data-task-pagination]) .cost-pagination-actions button{margin-left:0}
+
+/* Pagination sits at the bottom of the page, so open its menu above the control. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .admin-page .cost-page-size > select::picker(select) {
+    top: auto;
+    bottom: anchor(top);
+    margin-bottom: 4px;
+  }
+}

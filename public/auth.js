@@ -3,6 +3,7 @@ const {connectManagement,openManagement,updateWallet}=await import('/management.
 const css=document.createElement('link');css.rel='stylesheet';css.href='/auth.css';document.head.append(css);
 let account;
 const isAdminPage=()=>document.body.classList.contains('admin-page');
+const userSite=()=>document.documentElement.hasAttribute('data-shelfie-user-site');
 export const currentAccount=()=>account;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function request(path,body){
@@ -73,6 +74,16 @@ function phoneRegistrationLogin(form){
    try{const result=await request('code/send',{contact:value,purpose:'register'});sentPhone=value;until=Date.now()+result.retryAfter*1000;status.textContent='短信验证码已发送，5 分钟内有效。';timer=setInterval(updateSend,500);form.elements.code.focus();}catch(e){error.textContent=e.message;}finally{busy=false;form.elements.phone.readOnly=false;footer.querySelector('button').disabled=false;updateSend();}
   };}
  }
+ document.querySelector('.auth-nav-login').onclick = event => {
+  event.preventDefault();
+  if (busy) return;
+  if (registering) {
+   registering = false;
+   draw();
+  }
+  title.scrollIntoView({ block: 'center' });
+  form.elements.username.focus({ preventScroll: true });
+ };
  draw();return new Promise(resolve=>{form.onsubmit=async e=>{
   e.preventDefault();if(busy)return;const values=Object.fromEntries(new FormData(form)),error=form.querySelector('[role=alert]'),button=form.querySelector('[type=submit]');error.textContent='';
   if(registering&&values.password!==values.confirm){error.textContent='两次输入的密码不一致。';return;}
@@ -93,10 +104,10 @@ export function connectAccount(){
 }
 async function openAccount(){
   const dialog=document.createElement('dialog');dialog.className='auth-account';
-  dialog.innerHTML=`<button class="auth-close" aria-label="关闭账号面板">×</button><span class="auth-eyebrow">我的账号</span><h2>${esc(account.name)}</h2><p class="auth-subtitle">${esc(account.username)} · ${account.role==='admin'?'管理员':'用户'}</p><p class="auth-hint">素材与作品按账号隔离，模型服务由管理员统一配置。</p>${account.role==='admin'?`<a class="auth-submit" href="${esc(account.adminEntry)}">打开独立运营后台 →</a><div class="auth-user-heading"><h3>创建用户</h3><span>由管理员分配账号</span></div><form class="auth-form" id="auth-create-user">${fields(true)}<p class="auth-error" role="alert" aria-live="polite"></p><button class="auth-submit" type="submit">创建用户 <span>＋</span></button></form><div class="auth-user-list" aria-label="用户列表"></div>`:''}<button type="button" class="auth-logout">退出登录</button>`;
+  dialog.innerHTML=`<button class="auth-close" aria-label="关闭账号面板">×</button><span class="auth-eyebrow">我的账号</span><h2>${esc(account.name)}</h2><p class="auth-subtitle">${esc(account.username)} · ${account.role==='admin'?'管理员':'用户'}</p><p class="auth-hint">素材与作品按账号隔离，模型服务由管理员统一配置。</p>${account.role==='admin'&&!userSite()?`<a class="auth-submit" href="${esc(account.adminEntry)}">打开独立运营后台 →</a><div class="auth-user-heading"><h3>创建用户</h3><span>由管理员分配账号</span></div><form class="auth-form" id="auth-create-user">${fields(true)}<p class="auth-error" role="alert" aria-live="polite"></p><button class="auth-submit" type="submit">创建用户 <span>＋</span></button></form><div class="auth-user-list" aria-label="用户列表"></div>`:''}<button type="button" class="auth-logout">退出登录</button>`;
   document.body.append(dialog);dialog.querySelector('.auth-close').onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.showModal();bindPassword(dialog);
   dialog.querySelector('.auth-logout').onclick=async()=>{try{await request('logout',{});location.reload();}catch(e){dialog.querySelector('.auth-subtitle').textContent=e.message;}};
-  if(account.role!=='admin')return;
+  if(account.role!=='admin'||userSite())return;
   const manage=document.createElement('button');manage.type='button';manage.className='auth-submit';manage.style.cssText='width:100%;margin-top:20px';manage.textContent='用户管理 · 操作与积分 →';manage.onclick=()=>{dialog.close();void openManagement();};dialog.querySelector('.auth-hint').after(manage);
   const list=dialog.querySelector('.auth-user-list');
   async function refreshUsers(){const {users}=await request('users');list.innerHTML=`<h3>已有用户 <small>${users.length}</small></h3>`+users.map(u=>`<div><span>${esc(u.name)}<small>${esc(u.username)}</small></span><span>${u.role==='admin'?'管理员':'用户'}</span></div>`).join('');}

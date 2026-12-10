@@ -111,6 +111,8 @@ test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once
    assert.equal(ctx.textReservations.length,1);
    const reservations=raw.list('pointReservations').filter(r=>r.reference===label);
    assert.equal(reservations.length,1);assert.equal(reservations[0].feature,'text_help');
+   const records=raw.list('modelCosts').filter(r=>r.reference===reservations[0].id);
+   assert.deepEqual(records.map(r=>r.recognitionStage).sort(),['appearance','spec']);
    management.settle(ctx.textReservations[0],true);management.settle(ctx.textReservations[0],true);
    assert.equal(raw.get('pointReservations',ctx.textReservations[0]).status,'consumed');
    console.info('Local mock run:',JSON.stringify({stage:label,durationMs:Math.round(performance.now()-started),httpCalls:calls.length,reservations:ctx.textReservations.length}));

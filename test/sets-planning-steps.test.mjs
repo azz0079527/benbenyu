@@ -60,9 +60,10 @@ test('浏览器断开不使进行中的付费子步骤退款；真实完成后�
 });
 test('原模块调用分步结算，实验版专属门禁未搬，展示开合没有保存',async()=>{
  const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8'),app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
- assert.match(server,/project.kind==='sets'&&project.researchEnabled!==false\)project.webResearch=await setsPlanning.research/);
+ assert.doesNotMatch(server,/setsPlanning\.research\(/);
+ assert.doesNotMatch(app,/checksControls|view-research|指定电商参考链接/);
  assert.match(server,/setsPlanning.text\(req,project,'cards'/);assert.match(server,/planningSteps:find\('projects',project.id\).planningSteps/);
- const branch=app.slice(app.indexOf("if(a==='open-sets-visual'"),app.indexOf("else if(a==='research'"));assert.doesNotMatch(branch,/save\(|markDirty|api\(/);
+ const branch=app.slice(app.indexOf("if(a==='open-sets-visual'"),app.indexOf("else if(a==='generate-sets-strategy'"));assert.doesNotMatch(branch,/save\(|markDirty|api\(/);
  const guidance=app.slice(app.indexOf('function setsGuidance('),app.indexOf('function setsVisualDrawer('));assert.doesNotMatch(guidance,/textarea|data-field/);assert.match(guidance,/查看完整风格与整套指导/);
 });
 
@@ -75,4 +76,24 @@ test('原模块旧文本入口也不按浏览器断线退款，按处理结果�
  for(const key of h.ctx.durableTextReservations)h.management.settle(key,false);assert.equal(h.raw.get('pointReservations',id).status,'refunded');
  });}finally{h.raw.close();}
  const source=await readFile(new URL('../server.mjs',import.meta.url),'utf8');assert.match(source,/finally\{for\(const reservationId of requestContext.getStore\(\)\?\.durableTextReservations/);
+});
+
+test('显式重新生成策略跳过旧结果，每次建立独立消费；失败保留上次成功结果',async()=>{
+ const h=await fixture();try{await h.run(async()=>{
+  const before=h.management.wallet('fixture').totalSpent;
+  await h.steps.text(h.req,h.p,'strategy','same prompt',[]);
+  const first=h.store.get('projects',h.p.id).planningSteps.strategy;
+  await h.steps.text(h.req,h.p,'strategy','same prompt',[],out=>out,{force:true});
+  const second=h.store.get('projects',h.p.id).planningSteps.strategy;
+  assert.equal(h.calls,2);assert.notEqual(second.reservationId,first.reservationId);
+  assert.equal(h.raw.get('pointReservations',first.reservationId).status,'consumed');
+  assert.equal(h.raw.get('pointReservations',second.reservationId).status,'consumed');
+  assert.equal(h.management.wallet('fixture').totalSpent,before+6);
+  await assert.rejects(h.steps.text(h.req,h.p,'strategy','same prompt',[],()=>{throw Error('invalid new strategy');},{force:true}),/invalid new strategy/);
+  assert.equal(h.calls,3);assert.deepEqual(h.store.get('projects',h.p.id).planningSteps.strategy,second);
+  assert.equal(h.management.wallet('fixture').totalSpent,before+6);
+  assert.equal(h.management.wallet('fixture').reserved,0);
+ });}finally{h.raw.close();}
+ const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
+ assert.ok(server.includes('out=>normalizeSetsPurchaseStrategy(out?.creativeStrategy,strategyProject,strategyInput),{force:true})'));
 });
