@@ -409,7 +409,11 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     if(await setsLab.handle(req,res,p))return;
     if(await operations.handle(req,res,body,json))return;
     if(await management.handle(req,res,body,json))return;
-    if(req.method==='GET'&&p==='/api/state')return await sendStateResponse(req,res,{config:availableConfig(),talentOptions,talentJobs:store.list('talentJobs'),projectSpaces:store.list('projectSpaces').filter(s=>!s.deleted),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects:store.list('projects').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),jobs:store.list('jobs'),batches:store.list('batches').map(b=>batchSummary(b,store.list('jobs'))),settings:{...(req.actor.role==='admin'?publicSettings(cfg()):{...publicSettings(cfg()),baseUrl:'',imageBaseUrl:''}),visualTextReady:publicSettings(cfg('visual')).textReady}});
+    if(req.method==='GET'&&p==='/api/state'){
+      // Reuse this request's permission-filtered jobs for the list and every batch.
+      const jobs=store.list('jobs');
+      return await sendStateResponse(req,res,{config:availableConfig(),talentOptions,talentJobs:store.list('talentJobs'),projectSpaces:store.list('projectSpaces').filter(s=>!s.deleted),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects:store.list('projects').sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),jobs,batches:store.list('batches').map(b=>batchSummary(b,jobs)),settings:{...(req.actor.role==='admin'?publicSettings(cfg()):{...publicSettings(cfg()),baseUrl:'',imageBaseUrl:''}),visualTextReady:publicSettings(cfg('visual')).textReady}});
+    }
 
     if(req.method==='POST'&&p==='/api/talent-jobs'){
       const b=await body(req),project=find('projects',b.projectId);if(project.kind!=='clothing')fail(400,'请从服装套图中创建基准模特。');
@@ -780,8 +784,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
               if(activeSetsStrategies.has(project.id))fail(409,'请等待策略文案生成完成。');
               if(!selectedSetsStrategy(project))fail(409,'请先生成并选定购买动机，再探索视觉方向。');
               checkVisualDirectionReady({userId:req.actor.id,settings:cfg('visual'),assets:refs,management});
-              const photographyProject=await setsPhotography.ensurePrinciples(req,project);
-              const saved=await generateVisualDirections({project:photographyProject,userId:req.actor.id,settings:cfg('visual'),assets:refs,store,management,requestModel:rawTextPlan});
+              const saved=await generateVisualDirections({project,userId:req.actor.id,settings:cfg('visual'),assets:refs,store,management,requestModel:rawTextPlan});
               return json(res,200,{source:'ai',project:saved});
             }
             const analysisStartedAt=now(),analysisStart=performance.now();

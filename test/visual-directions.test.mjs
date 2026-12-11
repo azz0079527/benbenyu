@@ -339,8 +339,8 @@ test('两个 4318 源码入口调用同一视觉方向链路，参数图不发�
       assert.equal(edited.selectedStyleDirection.needsReview,true);
     }
   }
-  assert.equal(requests.length,4);
-  assert.equal(requests.filter(r=>r.messages[1].content[0].text.startsWith('为普通电商套图生成全套拍摄原则')).length,1);
+  assert.equal(requests.length,3);
+  assert.equal(requests.filter(r=>r.messages[1].content[0].text.startsWith('为普通电商套图生成全套拍摄原则')).length,0);
   for(const request of requests){
     assert.equal(request.url,'/v1/chat/completions');
     assert.equal(request.messages[1].content.filter(x=>x.type==='image_url').length,1);

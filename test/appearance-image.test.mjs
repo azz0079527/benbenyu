@@ -40,7 +40,7 @@ test('large appearance uses bounded WebP, preserves alpha and color, small input
  assert.equal(oriented.metrics.outputWidth,1024);assert.equal(oriented.metrics.outputHeight,2048);
 });
 
-test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once per execution, rollback sends original',async()=>{
+test('normal helper entry sends two parallel POSTs, keeps spec bytes, charges once per execution, rollback sends original',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'sets-appearance-test-'));
  const raw=openStore(dir),context=new AsyncLocalStorage();
  raw.put('wallets',{id:'u',balance:100,reserved:0,totalSpent:0,totalGranted:100});
@@ -51,9 +51,12 @@ test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once
  await writeFile(path.join(dir,'photo.jpg'),photo);await writeFile(path.join(dir,'spec.png'),spec);
  const refs=[{id:'photo',mime:'image/jpeg',diskPath:path.join(dir,'photo.jpg')},{id:'spec',mime:'image/png',diskPath:path.join(dir,'spec.png')}];
  const project={kind:'sets',assetIds:['photo','spec'],assetPurposes:{spec:'spec'},brief:'5. 具体参数\n容量：300mL',market:'中国大陆',platform:'淘宝',language:'简体中文'};
+ let firstArrival,secondArrival;
  let calls=[],active=0,maxActive=0,mode='normal';
  const server=http.createServer(async(req,res)=>{
   active++;maxActive=Math.max(maxActive,active);
+  if(active===2)secondArrival?.();
+  if(firstArrival)await firstArrival;
   let body='';for await(const chunk of req)body+=chunk;
   const json=JSON.parse(body),content=json.messages[1].content,images=content.filter(c=>c.type==='image_url');
   const isSpec=content[0].text.includes('这些图片都由用户标为参数图');
@@ -90,11 +93,11 @@ test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once
    if(label==='first')process.env[specEffortName]='minimal';
    else delete process.env[specEffortName];
    const expectedSpecEffort=label==='first'?'minimal':specEnabled?'medium':undefined;
-   calls=[];const marks={},started=performance.now();
+   calls=[];maxActive=0;firstArrival=new Promise(resolve=>{secondArrival=resolve;setTimeout(resolve,1000).unref();});const marks={},started=performance.now();
    const ctx={req:{actor:{id:'u'},path:'/api/projects/p/analyze',url:'/api/projects/p/analyze',requestId:label}};
    const runConfig=label==='first'?{...cfg,textModel:'doubao-seed-2-1-lite-260915'}:cfg;
    const result=await context.run(ctx,()=>helper(runConfig,project,refs,{appearanceMaxEdge:edge,onTiming:(stage,event,details)=>{(marks[stage]??={})[event]=performance.now();if(details)Object.assign(marks[stage],details);}}));
-   assert.equal(calls.length,2);assert.equal(maxActive,1);assert.equal(calls[0].isSpec,false);assert.equal(calls[1].isSpec,true);
+   assert.equal(calls.length,2);assert.equal(maxActive,2);calls.sort((a,b)=>Number(a.isSpec)-Number(b.isSpec));assert.equal(calls[0].isSpec,false);assert.equal(calls[1].isSpec,true);
    assert.deepEqual(calls.map(call=>call.model),[runConfig.textModel,runConfig.textModel]);
    assert.equal(calls[1].hash,hash(spec));assert.equal(calls[1].width,3200);
    assert.equal(calls[0].hasReasoningEffort,Boolean(enabled));
@@ -104,7 +107,7 @@ test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once
    if(edge){assert.equal(calls[0].mime,'data:image/webp');assert.equal(calls[0].width,2048);assert.equal(calls[0].height,1536);}
    else{assert.equal(calls[0].hash,hash(photo));originalPhotos.push(calls[0].hash);}
    assert.ok(marks.appearance.bodyReceivedAt>marks.appearance.headersReceivedAt);
-   assert.ok(marks.spec.requestStartedAt>=marks.appearance.responseParsedAt);
+   assert.ok(marks.spec.requestStartedAt<marks.appearance.responseParsedAt && marks.appearance.requestStartedAt<marks.spec.responseParsedAt);
    assert.ok(marks.appearance.requestBytes>0);
    const output=formatProductBrief(result,'','',project,{legacy:true});
    assert.equal(output.specs,'容量：300mL\n高度：20±1CM');assert.equal(output.product,appearance.product);
@@ -122,14 +125,14 @@ test('normal helper entry sends two serial POSTs, keeps spec bytes, charges once
    mode=next;calls=[];
    const ctx={req:{actor:{id:'u'},path:'/api/projects/p/analyze',url:'/api/projects/p/analyze',requestId:next}};
    await assert.rejects(context.run(ctx,()=>helper(cfg,project,refs)));
-   assert.equal(calls.length,1);assert.equal(ctx.textReservations.length,1);
+   assert.equal(calls.length,2);assert.equal(ctx.textReservations.length,1);
    assert.equal(raw.get('pointReservations',ctx.textReservations[0]).status,'refunded');
    assert.equal(management.wallet('u').totalSpent,12);
   }
   mode='normal';calls=[];
   const corrupt=Buffer.from('not an image');await writeFile(refs[0].diskPath,corrupt);
   await analyzeSetsBrief(cfg,project,refs,textPlan);
-  assert.equal(calls.length,2);assert.equal(calls[0].hash,hash(corrupt));assert.equal(calls[1].hash,hash(spec));
+  assert.equal(calls.length,2);assert.equal(calls.find(c=>!c.isSpec).hash,hash(corrupt));assert.equal(calls.find(c=>c.isSpec).hash,hash(spec));
   process.env[switchName]='1';
   calls=[];await textPlan(cfg,'unrelated planner',[refs[1]]);
   assert.equal(calls.length,1);assert.equal(calls[0].hash,hash(spec));

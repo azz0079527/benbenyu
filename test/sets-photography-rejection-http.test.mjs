@@ -24,7 +24,7 @@ test('HTTP photography rejection retains raw response and field evidence without
     calls.push('photographyTasks');const slots=JSON.parse(prompt.split('固定任务槽位：')[1].split('\n')[0]);
     result={tasks:slots.map((s,i)=>({id:s.id,purpose:s.purpose||'呈现商品已知外形'+i,scene:'不布置装饰的展示空间',props:[],lighting:principles.lighting,camera:principles.camera,visibleParts:principles.visibleParts}))};
    }else if(prompt.startsWith('仅生成三个供选择的整套视觉方向')){
-    calls.push('visual');assert.ok(prompt.includes(JSON.stringify(principles)));result={styleDirections:['简约','安静','轻快'].map((name,i)=>({title:name,theme:name+'表达',concept:'采用'+name+'气质配色',visualHook:'外形'+i,palette:['灰','米','蓝'][i],lighting:'遵守右上方来光',typography:'简洁字体'+i,sceneComposition:'遵守拍摄原则'}))};
+    calls.push('visual');assert.ok(!prompt.includes(JSON.stringify(principles)));result={styleDirections:['简约','安静','轻快'].map((name,i)=>({title:name,theme:name+'表达',concept:'采用'+name+'气质配色',visualHook:'外形'+i,palette:['灰','米','蓝'][i],lighting:'遵守右上方来光',typography:'简洁字体'+i,sceneComposition:'遵守拍摄原则'}))};
    }else if(prompt.startsWith('为电商商品策划整套')){
     calls.push('cards');const fixed=JSON.parse(prompt.split('本轮固定任务与拍摄说明：')[1].split('\n')[0]);
     result={globalVisualDirection:'传播主题：已知外形',items:fixed.map((s,i)=>({taskId:s.id,name:'商品展示'+i,cateName:s.cateName,role:s.purpose,goal:s.purpose,description:'原构图'+i,prompt:'原稿场景和用光'+i,referenceImageNumbers:[1],lockedCopy:{headline:'',subheadline:'',paramText:''}}))};
@@ -49,12 +49,11 @@ test('HTTP photography rejection retains raw response and field evidence without
  p=await api(`/api/projects/${p.id}/strategy`,'POST',{updatedAt:p.updatedAt});p=await api(`/api/projects/${p.id}/select-strategy`,'POST',{updatedAt:p.updatedAt,selectedId:'a'});
  assert.deepEqual(calls,['strategy'],'selecting why-to-buy must not call photography');
  p=(await api(`/api/projects/${p.id}/visual`,'POST',{})).project;
- assert.deepEqual(calls,['strategy','principles','visual']);assert.equal(p.setsPhotography.tasks,undefined);
+ assert.deepEqual(calls,['strategy','visual']);assert.equal(p.setsPhotography?.tasks,undefined);
  p=await api(`/api/projects/${p.id}`,'PUT',{...p,selectedStyleDirectionId:p.styleDirections[0].directionUid});
  const before=structuredClone(p);
  db=new DatabaseSync(join(directory,'studio.sqlite'),{readOnly:true});
  const rows=kind=>db.prepare('SELECT body FROM records WHERE kind=?').all(kind).map(r=>JSON.parse(r.body));
- const principleReservation=structuredClone(rows('pointReservations').find(r=>r.id===p.planningSteps.photographyPrinciples.reservationId));
  for(const [mode,field,fragment]of [['unknown','tasks[0].pose','托底座（未知字段）'],['basis','tasks[0].props[0].basis[0]','unknown-source'],['invalid-json','$',null]]){
   rejectionMode=mode;
   await api(`/api/projects/${p.id}/plan`,'POST',{},mode==='invalid-json'?500:409);
@@ -64,12 +63,11 @@ test('HTTP photography rejection retains raw response and field evidence without
   assert.equal(evidence.rawResponse,latestRawResponse);assert.equal(evidence.responseUnavailable,false);
   assert.equal(evidence.stage,'photographyTasks');assert.equal(evidence.field,field);
   if(fragment!==null)assert.equal(evidence.fragment,fragment);else assert.ok(evidence.fragment.includes('{broken'));
-  assert.equal(p.setsPhotography.tasks,undefined);assert.equal(p.planningSteps.photographyTasks,undefined);
-  assert.deepEqual(p.cards,before.cards);assert.deepEqual(p.setsPhotography.principles,before.setsPhotography.principles);
+  assert.equal(p.setsPhotography?.tasks,undefined);assert.equal(p.planningSteps.photographyTasks,undefined);
+  assert.deepEqual(p.cards,before.cards);assert.deepEqual(p.setsPhotography.principles,before.setsPhotography?.principles);
   assert.deepEqual(p.planningSteps.photographyPrinciples,before.planningSteps.photographyPrinciples);
-  assert.deepEqual(rows('pointReservations').find(r=>r.id===principleReservation.id),principleReservation);
   assert.equal(rows('pointReservations').find(r=>r.id===evidence.reservationId).status,'refunded');
   assert.equal(images.length,0);
  }
- assert.equal(calls.filter(c=>c==='principles').length,1);
+ assert.equal(calls.filter(c=>c==='principles').length,0);
 });

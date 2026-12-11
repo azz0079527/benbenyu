@@ -1540,7 +1540,7 @@ select:not([multiple], [size]:not([size="1"])) option:disabled {
   .text-button, .mg-link, .my-clear, .sa-text, .sa-stat-link, .home-section-link,
   [data-smart-library], [data-replica-library], [data-anyedit-library], [data-edit-library], [data-rt="library"], [data-wb="library"]
 ):not(
-  .primary, .outline, .task-delete-menu, .task-delete, .parameter-reset, .dialog-close,
+  .primary, .outline, .sets-upload-library, .task-delete-menu, .task-delete, .parameter-reset, .dialog-close,
   [aria-pressed], [aria-selected], [aria-expanded], [aria-haspopup], [role="tab"],
   [data-action="analyze"], [data-action="visual-analyze"], [data-action="close-sets-visual"],
   a[href$="/export"]

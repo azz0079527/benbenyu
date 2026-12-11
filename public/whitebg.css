@@ -7,3 +7,163 @@
 @container whitebg-results (max-width:330px){.whitebg-workspace .compact-batch-images{grid-template-columns:1fr}}
 
 .whitebg-heading>div{min-width:0}.whitebg-heading>button{flex-shrink:0;white-space:nowrap;padding:3px 0 3px 8px}.whitebg-output .smart-two{align-items:start}.whitebg-output .smart-two .smart-label{margin-top:0}
+
+/* Match the sets workbench while retaining white-background generation controls. */
+#app .whitebg-workspace { grid-template-columns: 380px minmax(0,1fr); gap: 24px; color: var(--color-text); }
+#app .whitebg-workspace :is(.smart-form,.smart-results) { border-color: var(--color-border); border-radius: 12px; background: var(--color-card); }
+#app .whitebg-workspace .smart-form-scroll { padding: 24px; }
+#app .whitebg-heading { margin-bottom: 22px; }
+#app .whitebg-heading h2 { font-size: 18px; line-height: 26px; font-weight: 600; color: var(--color-section); }
+#app .whitebg-heading p { font-size: 12px; line-height: 18px; color: var(--color-muted); }
+#app .whitebg-heading .parameter-reset { flex: 0 0 auto; padding: 5px 8px; font-size: 20px; line-height: 1; }
+#app .whitebg-workspace :is(.smart-label,.smart-params label,.smart-param-label) { font-size: 13px; font-weight: 500; color: var(--color-section); }
+#app .whitebg-workspace :is(.smart-note,.smart-param-label small,.smart-upload-tools span,.smart-drop small) { color: var(--color-muted); font-size: 12px; line-height: 1.7; }
+#app .whitebg-workspace .smart-param-label b { color: var(--color-primary); }
+#app .whitebg-workspace :is(select,input:not([type=file]),textarea) { background: var(--color-page); border: 1px solid var(--color-stroke); border-radius: 10px; color: var(--color-text); font-size: 14px; min-height: 44px; padding: 10px 12px; }
+#app .whitebg-workspace .smart-segment { padding: 0; gap: 8px; background: transparent; border: 0; }
+#app .whitebg-workspace .smart-segment > button { min-height: 40px; border: 1px solid var(--color-stroke); border-radius: 10px; background: var(--color-card); color: var(--color-text); font-size: 12px; line-height: 20px; }
+#app .whitebg-workspace .smart-segment > button[aria-pressed=true] { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); box-shadow: none; }
+#app .whitebg-upload { margin: 18px 0 24px; padding: 14px; border: 2px dashed #ccc; border-radius: 10px; background: var(--color-page); transition: border-color .18s ease; }
+@media(hover:hover) { #app .whitebg-upload:hover { border-color: #8f8f8f; } }
+#app .whitebg-upload:has(:focus-visible) { border-color: #8f8f8f; }
+#app .whitebg-workspace .smart-drop > span { border-color: var(--color-stroke); background: var(--color-card); color: var(--color-primary); border-radius: 10px; }
+#app .whitebg-workspace .smart-drop strong { color: var(--color-text); font-size: 13px; }
+#app .whitebg-workspace .smart-upload-tools { border-color: var(--color-border); flex-wrap: wrap; gap: 10px; }
+#app .whitebg-workspace .smart-upload-tools .outline { font-size: 12px; }
+#app .whitebg-output { margin: 24px 0; padding-top: 24px; border-top: 1px solid var(--color-border); }
+#app .whitebg-output .smart-param-label button { color: var(--color-text); }
+#app .whitebg-workspace .smart-submit { background: var(--color-card); border-color: var(--color-border); padding: 18px 24px; }
+#app .whitebg-workspace .smart-submit > div { color: var(--color-muted); font-size: 12px; }
+#app .whitebg-workspace .smart-results-scroll { padding: 20px; }
+#app .whitebg-workspace .batch-kind { color: var(--color-on-primary); background: var(--color-primary); }
+@media(max-width:1200px) and (min-width:861px) { #app .whitebg-workspace { grid-template-columns: 340px minmax(0,1fr); gap: 18px; } }
+@media(max-width:860px) { #app .whitebg-workspace { grid-template-columns: minmax(0,1fr); gap: 18px; } }
+@media(max-width:540px) { #app .whitebg-workspace .smart-form-scroll { padding: 18px; } #app .whitebg-workspace .smart-submit { padding: 16px 18px; } }
+
+/* Product image upload entries share the sets presentation. */
+#app .whitebg-upload-tile { border: 0; align-items: center; min-height: 116px; padding: 12px 6px 6px; }
+#app .whitebg-upload-tile :is(.sets-upload-local,.sets-upload-library) { width: 120px; }
+#app .whitebg-upload-tile .sets-upload-local input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; padding: 0; cursor: pointer; }
+#app .whitebg-upload .whitebg-refs { margin-top: 12px; }
+/* Local upload uses the same cobalt action colours as the asset library. */
+#app .whitebg-upload-tile .sets-upload-local {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+#app .whitebg-upload-tile .sets-upload-local:hover {
+  background: var(--color-primary-hover);
+  border-color: var(--color-primary-hover);
+}
+#app .whitebg-upload-tile .sets-upload-local svg { color: inherit; stroke: currentColor; }
+/* Keep populated product uploads compact without changing the empty state. */
+#app .whitebg-upload:has(.whitebg-refs) { padding: 12px; }
+#app .whitebg-upload .whitebg-refs > div:only-child > button:first-child {
+  height: 104px;
+  aspect-ratio: auto;
+}
+#app .whitebg-upload:has(.whitebg-refs) .whitebg-upload-tile {
+  min-height: 0;
+  padding: 10px 0 0;
+  gap: 6px;
+}
+#app .whitebg-upload:has(.whitebg-refs) .sets-upload-help {
+  padding: 6px 0 0;
+}
+/* Quiet remove control on uploaded product previews. */
+#app .whitebg-refs > div > button[data-wb="remove"] {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #ffffffed;
+  color: var(--color-muted);
+  box-shadow: 0 1px 4px #1116281a;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1;
+}
+#app .whitebg-refs > div > button[data-wb="remove"]:hover {
+  background: #fff0f0;
+  color: var(--color-danger);
+  filter: none;
+}
+#app .whitebg-upload-label { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+#app .whitebg-upload-label .whitebg-upload-warning { color: #b42318; font-size: 12px; line-height: 1.6; font-weight: 400; }
+#app .whitebg-upload-label small { margin-left: auto; }
+/* Ratio and resolution picker; keep the existing cobalt palette. */
+#app .whitebg-size-row { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; }
+#app .whitebg-size-trigger { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:40px; min-width:160px; padding:8px 12px; border:1px solid var(--color-stroke); border-radius:10px; background:var(--color-page); color:var(--color-text); font-size:13px; }
+#app .whitebg-size-panel { position:fixed; inset:auto; margin:0; box-sizing:border-box; width:min(400px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; padding:16px; border:1px solid var(--color-border); border-radius:14px; background:var(--color-card); color:var(--color-text); box-shadow:0 8px 32px #1116281a; }
+#app .whitebg-size-panel h3 { font-size:12px; font-weight:500; line-height:20px; margin:0 0 8px; }
+#app .whitebg-ratio-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; padding:4px; margin-bottom:16px; background:var(--color-page); border-radius:10px; }
+#app .whitebg-ratio-grid > button { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; min-width:0; min-height:64px; padding:6px 2px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--color-text); font-size:11px; }
+#app .whitebg-ratio-icon { display:block; border:1px solid currentColor; border-radius:2px; }
+#app .whitebg-size-symbol { height:18px; font-size:16px; line-height:18px; }
+#app .whitebg-resolution-grid { display:flex; gap:4px; padding:4px; background:var(--color-page); border-radius:10px; }
+#app .whitebg-resolution-grid > button { flex:1; min-height:34px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--color-text); font-size:13px; }
+#app .whitebg-size-panel button[aria-pressed=true] { background:var(--color-primary); border-color:var(--color-primary); color:var(--color-on-primary); }
+#app .whitebg-size-panel button:disabled { background:var(--color-page); border-color:transparent; color:var(--color-muted); opacity:.5; cursor:not-allowed; }
+#app .whitebg-size-panel p { margin:8px 0; font-size:12px; color:var(--color-muted); line-height:1.7; }
+#app .whitebg-size-done { margin-top:14px; width:100%; }
+#app .whitebg-custom-size { margin:0 0 14px; }
+
+/* A distinct floating surface, with custom size presets. */
+#app .whitebg-size-panel { border-color:#aab8ce; box-shadow:0 12px 40px #11162833,0 2px 8px #1116281a; }
+#app .whitebg-size-panel::backdrop { background:#11162812; }
+#app .whitebg-dimensions { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--color-muted); }
+#app .whitebg-dimensions label { display:flex; align-items:center; gap:4px; min-width:0; flex:1; background:var(--color-page); border:1px solid var(--color-stroke); border-radius:8px; padding:0 8px; }
+#app .whitebg-dimensions label input { border:0!important; outline:0; background:transparent!important; padding:7px 0; min-height:34px; width:100%; text-align:right; font-size:13px; box-shadow:none; }
+#app .whitebg-dimensions > button { padding:4px; min-width:24px; min-height:28px; border-radius:5px; font-size:16px; }
+#app .whitebg-size-categories { display:flex; flex-wrap:wrap; gap:3px; margin:12px 0 8px; }
+#app .whitebg-size-categories button { padding:4px 6px; border-radius:5px; font-size:11px; }
+#app .whitebg-size-templates { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+#app .whitebg-size-templates > div { display:flex; position:relative; min-width:0; border:1px solid var(--color-border); border-radius:7px; background:var(--color-page); }
+#app .whitebg-size-templates > div > button:first-child { width:100%; text-align:left; padding:8px 7px 20px; min-width:0; }
+#app .whitebg-size-templates strong { display:block; font-weight:400; font-size:11px; overflow-wrap:anywhere; }
+#app .whitebg-size-templates span { display:block; margin-top:4px; font-size:11px; color:var(--color-muted); }
+#app .whitebg-size-templates > div > button:last-child { position:absolute; right:3px; bottom:3px; width:24px; height:24px; border-radius:5px; color:var(--color-muted); }
+#app .whitebg-size-templates > div > button[aria-pressed=true] { color:var(--color-primary); background:transparent; }
+#app .whitebg-quantity-row { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:18px; font-size:13px; }
+#app .whitebg-quantity-row b { color:#b42318; }
+#app .whitebg-quantity-row > div { display:flex; gap:6px; }
+#app .whitebg-quantity-row button { width:34px; height:36px; padding:0; border:1px solid var(--color-stroke); border-radius:6px; background:var(--color-card); color:var(--color-text); font-size:14px; }
+#app .whitebg-quantity-row button[aria-pressed=true] { background:var(--color-primary); border-color:var(--color-primary); color:var(--color-on-primary); }
+
+/* Parameter headings share the title's alignment and typography. */
+#app .whitebg-workspace .smart-params .whitebg-model-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0;
+}
+#app .whitebg-model-row > select { width: 100%; min-width: 0; }
+#app .whitebg-model-row > span,
+#app .whitebg-size-row > span,
+#app .whitebg-quantity-row > span,
+#app .whitebg-upload-label > span:first-child {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--color-section);
+  text-align: left;
+}
+#app .whitebg-size-row,
+#app .whitebg-quantity-row { margin-left: 0; padding-left: 0; }
+#app .whitebg-quantity-row > span { position: relative; }
+#app .whitebg-quantity-row > span > b { position: absolute; right: calc(100% + 4px); }
+#app .whitebg-required-label { position: relative; }
+#app .whitebg-required-label > b { position: absolute; right: calc(100% + 4px); color: #b42318; font-weight: 600; }
+#app .whitebg-size-trigger { min-height: 44px; padding: 10px 12px; font-size: 14px; }
+#app .whitebg-size-trigger .whitebg-select-arrow { flex: none; margin-inline-start: auto; padding-inline-start: 4px; font-size: .8em; color: var(--color-text); line-height: normal; }
+#app .whitebg-size-trigger[aria-expanded="true"] { border-color: var(--color-primary); outline: 1px solid var(--color-primary); outline-offset: 0; }

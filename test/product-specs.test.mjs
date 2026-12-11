@@ -111,3 +111,13 @@ test('选定材质替换内联未填写占位并清理过期提醒，保留其�
  const conflict=raw+'参数图标注材质为高硼硅，与所选纳钙玻璃不一致，请核对。';assert.match(syncMaterialBrief(conflict,'纳钙玻璃'),/参数图标注材质为高硼硅/);
  const output=formatProductBrief({...base,specs:'材质：未填写；容量190±10ml',reviewNotes:'材质未填写，请补充。'},'纳钙玻璃');assert.match(output.specs,/材质：纳钙玻璃；容量190±10ml/);assert.ok(!output.specs.includes('未填写'));assert.equal(output.reviewNotes,'');
 });
+
+test('已识别参数图时只移除误报缺图的提醒',async()=>{
+ const missing='暂未收集到有效参数图信息。';
+ const note='底径读数不清，请核对。';
+ const result=await analyzeChart(sets,'高度：152±1mm',missing+note);
+ assert.equal(result.reviewNotes,note);
+ assert.match(result.specs,/152±1MM/);
+ assert.doesNotMatch((await analyzeChart(sets,'容量：310ml',missing)).brief,/资料核对提醒/);
+ assert.equal((await analyzeChart(sets,'未提供',missing)).reviewNotes,missing);
+});

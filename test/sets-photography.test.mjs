@@ -6,6 +6,7 @@ import {setsStrategyKey} from '../lib/sets-strategy-selection.mjs';
 import {purchaseStrategyFixture} from './helpers/creative-strategy.mjs';
 import {galleryPrompt,structuredPlan,requestedDirections} from '../lib/gallery.mjs';
 import {visualStylePromptV2} from '../lib/visual-directions.mjs';
+import {copyReviewState,confirmCopyReview} from '../lib/copy-provenance.mjs';
 import {compileImageExecution} from '../lib/image-execution.mjs';
 
 const principles={purpose:'展示确认的外形与使用价值',scenes:'按任务采用无装饰的商品展示空间；只有使用任务采用有依据的实际环境',props:'没有任务需要则不用道具',lighting:'从相机右侧斜上方照入，保留真实层次，不默认窗边光',camera:'相机接近商品中部高度，轻微俯角，不夸张透视',visibleParts:'完整轮廓与已确认的连接部位'};
@@ -33,19 +34,19 @@ function fixture({cards=[],free=false}={}){
 }
 const oldCard=(id='old-1',purpose='完整识别商品')=>({id,title:'旧任务',goal:purpose,role:purpose,cateName:'独立主图',outputKind:'main',typeId:'',skuIds:[],referenceAssetIds:['a'],prompt:'保留酒液与气泡，一人手持；旧白花木桌与窗光，原画面保持。',description:'原构图说明',lockedCopy:{headline:'原主标题',subheadline:'原副标题',paramText:''},copyLocked:true,imgNum:1,imgRatio:'1:1',size:'1024x1024',quality:'high'});
 
-test('visual generates only global principles; task allocation and six items share one later call',async()=>{
- const h=fixture();const p=await h.service.ensurePrinciples(h.req,h.p);
- assert.deepEqual(h.calls.map(c=>c.key),['photographyPrinciples']);assert.equal(p.setsPhotography.tasks,undefined);
- assert.deepEqual(p.cards,[]);assert.equal(p.globalVisualDirection,h.p.globalVisualDirection);
- const visual=visualStylePromptV2(p);assert.ok(visual.includes(JSON.stringify(principles)));
- assert.match(visual,/只能探索色彩、字体和表达气质/);assert.doesNotMatch(visual,/sceneComposition 给2–3种相关场景/);
- const planned=await h.service.ensureTasks(h.req,p,{mode:'plan'});
- assert.deepEqual(h.calls.map(c=>c.key),['photographyPrinciples','photographyTasks']);
- assert.equal(planned.setsPhotography.tasks.length,2);assert.ok(planned.setsPhotography.tasks.every(t=>t.id&&t.scene&&Array.isArray(t.props)&&t.lighting&&t.camera&&t.visibleParts));
- assert.equal(new Set(planned.setsPhotography.tasks.map(t=>t.id)).size,2);
- for(const call of h.calls)for(const marker of ['不应读取的旧窗光','不应读取的旧白花布景','不应读取的旧木桌全套指导'])assert.ok(!call.prompt.includes(marker));
- assert.match(h.calls[0].prompt,/不得分配逐张任务/);assert.match(h.calls[1].prompt,/purpose为空时，先按当前事实/);
- assert.ok(h.calls.every(c=>c.assets.length===1));
+test('visual proposes shooting arrangements and planning consumes the selected direction once',async()=>{
+ const h=fixture();
+ const visual=visualStylePromptV2({...h.p,setsPhotography:{principles}});
+ assert.ok(!visual.includes(JSON.stringify(principles)));
+ assert.match(visual,/sceneComposition 给2–3种相关场景/);
+ const p=await h.service.ensureTasks(h.req,h.p,{mode:'plan'});
+ assert.deepEqual(h.calls.map(c=>c.key),['photographyTasks']);
+ assert.equal(p.setsPhotography.tasks.length,2);
+ assert.ok(h.calls[0].prompt.includes('不应读取的旧白花布景'));
+ h.update(p=>({...p,styleDirections:p.styleDirections.map(d=>({...d,sceneComposition:'选择后的生活场合'}))}));
+ await h.service.ensureTasks(h.req,h.get(),{mode:'plan'});
+ assert.equal(h.calls.length,2);
+ assert.ok(h.calls[1].prompt.includes('选择后的生活场合'));
 });
 
 test('same tasks and notes pass to planning/execution; saved drafts and visual direction remain unchanged',async()=>{
@@ -55,14 +56,18 @@ test('same tasks and notes pass to planning/execution; saved drafts and visual d
  assert.deepEqual(p.cards,h.p.cards);assert.deepEqual(p.styleDirections,h.p.styleDirections);assert.equal(p.globalVisualDirection,h.p.globalVisualDirection);
  const prompt=galleryPrompt(p);assert.match(prompt,/原样沿用固定任务id/);assert.ok(prompt.includes(JSON.stringify(p.setsPhotography.tasks)));
  assert.doesNotMatch(prompt,/AI 自行分配内容方向，保证任务互补/);
- const before=structuredClone(p);const out=compileImageExecution(p,cards[0]);
+ const before=structuredClone(p);
+ assert.throws(()=>compileImageExecution(p,cards[0]),{code:'SETS_COPY_NOT_READY'});
+ const state=copyReviewState(p);
+ const reviewed=confirmCopyReview(p,{...state.cards[0],updatedAt:state.updatedAt,confirmed:true},'fixture-reviewer');
+ const out=compileImageExecution(reviewed,reviewed.cards[0]);
  assert.ok(out.prompt.includes(cards[0].prompt));assert.match(out.prompt,/本图固定拍摄说明/);assert.match(out.prompt,/光线从相机右侧斜上方照入/);
  assert.match(out.prompt,/必要道具":\[\]/);assert.match(out.prompt,/覆盖旧单图提示词、旧整套指导及视觉方向/);
  assert.equal(out.prompt.split('本图固定拍摄说明').length-1,1);assert.ok(out.prompt.endsWith(JSON.stringify(cards[0].lockedCopy)));
  assert.match(out.prompt,/保留酒液与气泡，一人手持/);assert.match(out.prompt,/烟身须平直、呈圆柱/);assert.match(out.prompt,/玻璃用光、本色与局部结构的执行优先级/);
  assert.equal(out.execution.photographyKey,photographyExecutionFor(p,cards[0]).key);assert.deepEqual(p,before);
  await h.service.ensureTasks(h.req,p);await h.service.ensureTasks(h.req,h.get(),{mode:'plan'});
- assert.equal(h.calls.length,2,'existing and replan must reuse the same two paid results');
+ assert.equal(h.calls.length,1,'existing and replan must reuse the same paid result');
 });
 
 test('full planning must return stable ids; repeated planning does not reallocate or regenerate notes',async()=>{
@@ -73,20 +78,20 @@ test('full planning must return stable ids; repeated planning does not reallocat
  const plan=structuredPlan(out,p,config);assert.deepEqual(plan.cards.map(c=>c.id),p.setsPhotography.tasks.map(t=>t.id));
  assert.throws(()=>structuredPlan({...out,items:items.map(c=>({...c,taskId:'changed'}))},p,config),/固定任务标识/);
  h.update(current=>({...current,cards:plan.cards}));
- const again=await h.service.ensureTasks(h.req,h.get(),{mode:'plan'});assert.equal(h.calls.length,2);
+ const again=await h.service.ensureTasks(h.req,h.get(),{mode:'plan'});assert.equal(h.calls.length,1);
  assert.deepEqual(again.setsPhotography.tasks,p.setsPhotography.tasks);
- await h.service.ensureTasks(h.req,again);assert.equal(h.calls.length,2,'first execution must reuse planning notes');
+ await h.service.ensureTasks(h.req,again);assert.equal(h.calls.length,1,'first execution must reuse planning notes');
 });
 
 test('copy/style edits do not invalidate notes; task, facts, reason, count and image content edits do',async()=>{
  const h=fixture({cards:[oldCard()]});await h.service.ensureTasks(h.req,h.p);
- h.update(p=>({...p,cards:p.cards.map(c=>({...c,prompt:c.prompt+' 用户改词',description:'新构图说明',lockedCopy:{...c.lockedCopy,headline:'改文案'}})),style:'新气质',globalVisualDirection:'新的旧稿'}));
- await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,2);
- h.update(p=>({...p,cards:p.cards.map(c=>({...c,goal:'新任务目的'}))}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,3);
- h.update(p=>({...p,evidenceSellingPoints:p.evidenceSellingPoints+'，已确认杯沿形状'}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,5);
- h.assets[0].contentHash='content-2';await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,7);
- h.update(p=>({...p,setsStrategy:{...p.setsStrategy,selectedId:'b'}}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,9);
- h.update(p=>({...p,mainCount:2}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,11);
+ h.update(p=>({...p,cards:p.cards.map(c=>({...c,prompt:c.prompt+' 用户改词',description:'新构图说明',lockedCopy:{...c.lockedCopy,headline:'改文案'}})),globalVisualDirection:'新的旧稿'}));
+ await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,1);
+ h.update(p=>({...p,cards:p.cards.map(c=>({...c,goal:'新任务目的'}))}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,2);
+ h.update(p=>({...p,evidenceSellingPoints:p.evidenceSellingPoints+'，已确认杯沿形状'}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,3);
+ h.assets[0].contentHash='content-2';await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,4);
+ h.update(p=>({...p,setsStrategy:{...p.setsStrategy,selectedId:'b'}}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,5);
+ h.update(p=>({...p,mainCount:2}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,6);
 });
 
 test('interrupted combined call retains preallocated ids; invalid output and ungrounded props are rejected',async()=>{
@@ -104,21 +109,21 @@ test('interrupted combined call retains preallocated ids; invalid output and ung
 test('free combination keeps requested tasks and reuses ids',async()=>{
  const h=fixture({free:true});const expected=requestedDirections(h.p);let p=await h.service.ensureTasks(h.req,h.p,{mode:'plan'});
  assert.deepEqual(p.setsPhotography.tasks.map(t=>t.purpose),expected.map(t=>t.goal));
- const ids=p.setsPhotography.tasks.map(t=>t.id);p=await h.service.ensureTasks(h.req,p,{mode:'plan'});assert.deepEqual(p.setsPhotography.tasks.map(t=>t.id),ids);assert.equal(h.calls.length,2);
+ const ids=p.setsPhotography.tasks.map(t=>t.id);p=await h.service.ensureTasks(h.req,p,{mode:'plan'});assert.deepEqual(p.setsPhotography.tasks.map(t=>t.id),ids);assert.equal(h.calls.length,1);
 });
 
 test('basis excludes visual directions, saved prompts and copy; same project blocks concurrent preparation',async()=>{
  const h=fixture({cards:[oldCard()]});const images=await photographyImages(h.p,h.assets),basis=JSON.stringify(photographyBasis(h.p,images));
  for(const forbidden of ['旧窗光','旧白花布景','旧木桌全套指导','原主标题','旧白花木桌与窗光'])assert.ok(!basis.includes(forbidden));
- let release;h.hold=new Promise(r=>release=r);const pending=h.service.ensurePrinciples(h.req,h.p);
+ let release;h.hold=new Promise(r=>release=r);const pending=h.service.ensureTasks(h.req,h.p);
  await assert.rejects(h.service.ensureTasks(h.req,h.p),/正在生成/);release();await pending;
- const other={...h.p,kind:'clothing'};assert.equal(await h.service.ensurePrinciples(h.req,other),other);
+ const other={...h.p,kind:'clothing'};assert.equal(await h.service.ensureTasks(h.req,other),other);
 });
 
 test('inputs changing during generation do not overwrite current drafts or enable stale notes',async()=>{
- const h=fixture({cards:[oldCard()]});let release;h.hold=new Promise(r=>release=r);const pending=h.service.ensurePrinciples(h.req,h.p);
+ const h=fixture({cards:[oldCard()]});let release;h.hold=new Promise(r=>release=r);const pending=h.service.ensureTasks(h.req,h.p);
  h.update(p=>({...p,userRequirements:'用户改为只看杯口'}));release();
- await assert.rejects(pending,/已变化/);assert.equal(h.get().setsPhotography,undefined);assert.equal(h.get().userRequirements,'用户改为只看杯口');
+ await assert.rejects(pending,/已变化/);assert.equal(h.get().setsPhotography?.tasks,undefined);assert.equal(h.get().userRequirements,'用户改为只看杯口');
 });
 
 test('prose is not classified by keywords; legal light, camera and support descriptions pass',()=>{
@@ -152,7 +157,7 @@ test('unknown task fields never reach cache and valid retry keeps task ids and o
  const h=fixture({cards:[oldCard()]});
  h.transform=(key,out)=>{if(key==='photographyTasks')out.tasks[0].pose='越权字段';return out;};
  await assert.rejects(h.service.ensureTasks(h.req,h.p),e=>e.validation.field==='tasks[0].pose');
- assert.equal(h.get().setsPhotography.tasks,undefined);assert.equal(h.get().planningSteps.photographyTasks,undefined);
+ assert.equal(h.get().setsPhotography.tasks,undefined);assert.equal(h.get().planningSteps?.photographyTasks,undefined);
  const principle=structuredClone(h.get().setsPhotography.principles),ids=h.get().setsPhotography.assignment.tasks.map(t=>t.id);
  h.transform=(key,out)=>out;await h.service.ensureTasks(h.req,h.get());
  assert.deepEqual(h.get().setsPhotography.principles,principle);assert.deepEqual(h.get().setsPhotography.tasks.map(t=>t.id),ids);assert.deepEqual(h.get().cards,h.p.cards);
