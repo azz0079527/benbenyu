@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {analyzeSetsBrief,formatProductBrief,productBriefPrompt,stripSelectedMaterialFromSellingPoints,syncMaterialBrief,updateSetsUserParameters} from '../lib/product-brief.mjs';
-import {confirmedSpecs,setsCopy} from '../lib/sets-copy.mjs';
+import {confirmedSpecs,setsCardFields,setsCopy} from '../lib/sets-copy.mjs';
+import {compileImageExecution} from '../lib/image-execution.mjs';
+import {newPlanSource} from '../lib/copy-provenance.mjs';
 const base={product:'高脚杯',sellingPoints:'紫色杯柄',audience:'建议：家居用户',scenarios:'建议：餐桌陈列'};
 
 const refs=[{id:'photo'},{id:'chart'}];
@@ -18,24 +20,39 @@ test('常规套图采用清晰的参数图原值，锁定时允许单位大小�
  assert.equal(out.specs,'杯口直径：42±1MM\n容量：285ML\n重量：136G');
  assert.equal(out.reviewNotes,'');
  const p={...sets,brief:out.brief,analysisSource:'ai'};
- const card={typeId:'specs',lockedCopy:{headline:'规格',subheadline:'',paramText:'容量：285ml\n重量：136g'}};
+ const prompt='展示杯身及已确认的规格。';
+ const card={typeId:'specs',prompt,copySource:newPlanSource('specs-test',prompt),lockedCopy:{headline:'规格',subheadline:'',paramText:'容量：285ml\n重量：136g'}};
  assert.equal(setsCopy(p,card).paramText,'容量：285ML\n重量：136G');
  assert.throws(()=>setsCopy(p,{...card,lockedCopy:{...card.lockedCopy,paramText:'容量：286ML'}}),/未确认规格/);
  assert.deepEqual(confirmedSpecs({...p,assetIds:['photo']}),[]);
 });
 
 test('未确认规格校验仅检查规格图的上图文案',()=>{
+ const prompt='正面机位偏差不超过5°，杯口和底座均不裁切。';
  const card={typeId:'poster',description:'从约5°俯视取景。',
-  prompt:'正面机位偏差不超过5°，杯口和底座均不裁切。',
+  prompt,copySource:newPlanSource('poster-test',prompt),
   lockedCopy:{headline:'紫茎直身造型',subheadline:'',paramText:'容量：285ml'}};
- assert.deepEqual(setsCopy(sets,card),card.lockedCopy);
+ const expected={...card.lockedCopy,paramText:'容量：285ML'};
+ assert.deepEqual(setsCopy(sets,card),expected);
  const project={...sets,confirmedSpecs:[{label:'容量',value:'285ml'}]};
  const specCard={...card,typeId:'specs-detail'};
- assert.deepEqual(setsCopy(project,specCard),card.lockedCopy);
+ assert.deepEqual(setsCopy(project,specCard),expected);
  for(const [key,value] of [['headline','商品耐温不超过5°C'],['subheadline','容量286ml'],['paramText','重量：136g']]){
   assert.throws(()=>setsCopy(project,{...specCard,lockedCopy:{...card.lockedCopy,[key]:value}}),/未确认规格/);
  }
  assert.throws(()=>setsCopy(project,{...specCard,lockedCopy:{...card.lockedCopy,paramText:'适合送礼'}}),/参数文案须逐行/);
+});
+
+test('普通主图和详情图在策划、锁定和出图时统一使用大写规格单位',()=>{
+ const prompt='突出杯身轮廓。';
+ const lockedCopy={headline:'Daily 285mL',subheadline:'高12.5 cm，杯口42±1mm',paramText:'重量：136g，套装：1.2kg，容量：1l'};
+ const expected={headline:'Daily 285ML',subheadline:'高12.5 CM，杯口42±1MM',paramText:'重量：136G，套装：1.2KG，容量：1L'};
+ for(const [typeId,outputKind] of [['poster','main'],['scene','detail']]){
+  const card={typeId,outputKind,prompt,copySource:newPlanSource('unit-test',prompt),lockedCopy,referenceAssetIds:[],copyLocked:true};
+  assert.deepEqual(setsCardFields(card,sets).lockedCopy,expected);
+  assert.deepEqual(setsCopy(sets,card),expected);
+  assert.ok(compileImageExecution(sets,card).prompt.includes(JSON.stringify(expected)));
+ }
 });
 
 test('同一款式冲突的参数不采用，手填优先，未标明的款式单独提示',async()=>{
