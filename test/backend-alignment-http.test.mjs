@@ -28,7 +28,7 @@ test('普通套图真实HTTP流程使用两个模型接口，校验响应并复�
   }
   if(tool==='plan'&&!photoOutput&&fail){res.writeHead(400);res.end(JSON.stringify({error:{message:'fixture failure'}}));return;}
   const visual={styleDirections:['色彩呼应','轮廓对照','餐桌叙事'].map((title,i)=>({title,theme:['清新餐桌','光线勾边','相聚时光'][i],visualHook:['原色对比','透光边缘','分享餐盘'][i],concept:'呈现商品特点',palette:'保留商品原色',lighting:'柔光',typography:'简洁',sceneComposition:'自然构图'}))};
-  const output=photoOutput??(tool==='strategy'?{creativeStrategy:purchaseStrategyFixture()}:tool==='visual'?visual:{...commercialVisualFixture(),globalVisualDirection:'统一商品外观与柔和侧光',items:[{taskId:JSON.parse(prompt.split('本轮固定任务与拍摄说明：')[1].split('\n')[0])[0].id,name:'商品主图',role:'呈现外观',prompt:'保留真实杯身，以柔和侧光呈现透明质感'+planLabel,lockedCopy:{headline:'透明杯身',subheadline:'呈现杯具本色',paramText:''},imgRatio:'1:1',referenceImageNumbers:[1]}]});
+  const output=photoOutput??(tool==='strategy'?{creativeStrategy:purchaseStrategyFixture()}:tool==='visual'?visual:{...commercialVisualFixture(),globalVisualDirection:'统一商品外观与柔和侧光',items:[{taskId:'T1',photography:{scene:principles.scenes,props:[],lighting:principles.lighting,camera:principles.camera,visibleParts:principles.visibleParts},name:'商品主图',role:JSON.parse(prompt.split('只返回JSON：')[1].split('。以上为本次')[0]).items[0].role,prompt:'保留真实杯身，以柔和侧光呈现透明质感'+planLabel,lockedCopy:{headline:'透明杯身',subheadline:'呈现杯具本色',paramText:''},imgRatio:'1:1',referenceImageNumbers:[1]}]});
   if(tool==='strategy'){
    output.creativeStrategy.uncertainties=Array.from({length:7},(_,i)=>({text:'待核对事项 '+(i+1),directionIds:['a'],impact:'会改变外观购买理由的适用性'}));
    if(badStrategySource)output.creativeStrategy.directions[1].basis=['not-a-source'];

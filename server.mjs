@@ -30,7 +30,7 @@ import {talentConfig,talentPrompt,talentOptions} from './lib/talent.mjs';
 import {clothingFields,clothingPlan,clothingPrompt,clothingSignature,validateClothingGeneration} from './lib/clothing.mjs';
 import {aplusModules} from './lib/aplus.mjs';
 import {textEditBatch} from './lib/image-text-edit.mjs';
-import {directions,outputTypes,categoryTemplates,galleryFields,normalizeTask,productAssetIds,requestedDirections,galleryPrompt,structuredPlan,presetPlan,snapshotBatch,batchSummary,reconcileRemovedReferences} from './lib/gallery.mjs';
+import {directions,outputTypes,categoryTemplates,galleryFields,normalizeTask,productAssetIds,requestedDirections,galleryPrompt,combinedSetsPlan,structuredPlan,presetPlan,snapshotBatch,batchSummary,reconcileRemovedReferences} from './lib/gallery.mjs';
 import {explorationHistory,explorationSeed,explorationReviewPrompt,applyExplorationReview} from './lib/exploration.mjs';
 import {marketingReviewPrompt,applyMarketingReview,isMarketingTask,marketingAssets} from './lib/marketing-review.mjs';
 import {searchVisualReferences} from './lib/web-research.mjs';
@@ -546,7 +546,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     const smartMatch=p.match(/^\/api\/projects\/([^/]+)\/smart-(plan|generate|polish)$/);
     if(req.method==='POST'&&smartMatch){
       const project=find('projects',smartMatch[1]),action=smartMatch[2],b=await body(req);
-      if(project.kind!=='smart')fail(400,'请从单图创作下的智能创作进入。');
+      if(project.kind!=='smart')fail(400,'请从AI商品图下的智能创作进入。');
       const checked={...project,...smartFields({...project,smart:b.smart??project.smart},{},k=>store.get('assets',k))};
       if(action==='plan'){
         if(!checked.smart.prompt.trim())fail(400,'请先填写创意描述。');
@@ -822,21 +822,22 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         else if(project.executionMode==='quick'){if(project.planningMode!=='free')fail(400,'极速出图仅限自由组合');plan=presetPlan(project.setsVisualNeedsReview?{...project,selectedStyleDirectionId:null}:project,config);source='quick';}
         else if(useAI){if(project.kind==='sets'){
  const refs=productAssetIds(project).map(k=>find('assets',k));
- const photographyProject=await setsPhotography.ensureTasks(req,project,{mode:'plan'});
- const strategy=selectedSetsStrategy(photographyProject);
- const planningProject=setsPlanningProject(photographyProject,strategy);
- plan=await setsPlanning.text(req,project,'cards',galleryPrompt(planningProject),refs,out=>structuredPlan(out,planningProject,config,{requireStrategy:true}),{force:true});
+ const batch=await setsPhotography.preparePlan(project);
+ const strategy=selectedSetsStrategy(project);
+ const planningProject=setsPlanningProject({...project,setsPhotography:null},strategy);
+ plan=await setsPlanning.text(req,project,'cards',galleryPrompt(planningProject,batch),refs,out=>combinedSetsPlan(out,planningProject,config,batch),{force:true});
+ plan={...plan,setsPhotography:{...plan.setsPhotography,planReservationId:find('projects',project.id).planningSteps.cards.reservationId}};
  plan={...plan,creativeStrategy:{...plan.creativeStrategy,inputKey:strategyInputKey(project)}};
-}else plan=structuredPlan(await textPlan(cfg(),galleryPrompt(project),project.assetIds.map(k=>find('assets',k))),project,config);source='ai';if(project.kind==='sets'&&project.explorationPending){plan=await setsPlanning.text(req,project,'exploration',explorationReviewPrompt(project,plan)+photographyPlanningGuidance(find('projects',project.id)),productAssetIds(project).map(k=>find('assets',k)),out=>applyExplorationReview(plan,out));}}
+}else plan=structuredPlan(await textPlan(cfg(),galleryPrompt(project),project.assetIds.map(k=>find('assets',k))),project,config);source='ai';if(project.kind==='sets'&&project.explorationPending){plan=await setsPlanning.text(req,project,'exploration',explorationReviewPrompt(project,plan)+photographyPlanningGuidance({...project,setsPhotography:plan.setsPhotography}),productAssetIds(project).map(k=>find('assets',k)),out=>applyExplorationReview(plan,out));}}
         else plan=presetPlan(project.setsVisualNeedsReview?{...project,selectedStyleDirectionId:null}:project,config);
         if(source==='ai'&&project.kind==='sets'){
           const rawReviewPrompt=marketingReviewPrompt(project,plan);
-          const reviewPrompt=rawReviewPrompt?rawReviewPrompt+photographyPlanningGuidance(find('projects',project.id)):'';
+          const reviewPrompt=rawReviewPrompt?rawReviewPrompt+photographyPlanningGuidance({...project,setsPhotography:plan.setsPhotography}):'';
           if(reviewPrompt)plan=await setsPlanning.text(req,project,'marketing',reviewPrompt,marketingAssets(project,plan).map(k=>find('assets',k)),out=>applyMarketingReview(plan,out,{project}));
         }
         if(find('projects',project.id).updatedAt!==project.updatedAt)fail(409,'策划期间企划已修改，请重新生成方案。');
         if(project.kind==='sets'){plan=finalPlanSources(plan);assertSetsCopyReady(project,plan.cards,{stage:'planning'});}
-        const saved=store.put('projects',{...project,...plan,...(project.kind==='sets'?{planningSteps:find('projects',project.id).planningSteps,setsPhotography:find('projects',project.id).setsPhotography,setsPlanNeedsReview:false}:{}),...(project.explorationPending?{explorationPending:false}:{}),workspaceClosed:false,planningStatus:'ready',planningError:'',planningStartedAt:find('projects',project.id).planningStartedAt,planSource:source,planModel:source==='ai'?cfg().textModel:null,planningState:{schemaVersion:2,planningMode:project.planningMode||'smart',executionMode:project.executionMode||'confirm',directionCounts:project.directionCounts,categoryTemplate:project.categoryTemplate},updatedAt:now()});
+        const saved=store.put('projects',{...project,...plan,...(project.kind==='sets'?{planningSteps:find('projects',project.id).planningSteps,setsPhotography:plan.setsPhotography??find('projects',project.id).setsPhotography,setsPlanNeedsReview:false}:{}),...(project.explorationPending?{explorationPending:false}:{}),workspaceClosed:false,planningStatus:'ready',planningError:'',planningStartedAt:find('projects',project.id).planningStartedAt,planSource:source,planModel:source==='ai'?cfg().textModel:null,planningState:{schemaVersion:2,planningMode:project.planningMode||'smart',executionMode:project.executionMode||'confirm',directionCounts:project.directionCounts,categoryTemplate:project.categoryTemplate},updatedAt:now()});
         if(!['video','sets'].includes(project.kind)&&['auto','quick'].includes(project.executionMode)){try{const queued=enqueue(saved,{});void work();return json(res,200,{...saved,autoSubmission:{batchId:queued.batchId,status:'queued'}});}catch(e){return json(res,200,{...saved,autoSubmission:{status:'blocked',error:e.message}});}}
         return json(res,200,saved);
       }

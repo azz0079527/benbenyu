@@ -19,21 +19,17 @@ test('HTTP photography rejection retains raw response and field evidence without
    const body=JSON.parse(raw),prompt=body.messages.find(m=>m.role==='user').content.find(c=>c.type==='text').text;
    let result;
    if(prompt.includes('本次只生成电商套图策略文案')){calls.push('strategy');result={creativeStrategy:purchaseStrategyFixture()};}
-   else if(prompt.startsWith('为普通电商套图生成全套拍摄原则')){calls.push('principles');result={principles};}
-   else if(prompt.startsWith('为普通电商套图一次完成任务分配')){
-    calls.push('photographyTasks');const slots=JSON.parse(prompt.split('固定任务槽位：')[1].split('\n')[0]);
-    result={tasks:slots.map((s,i)=>({id:s.id,purpose:s.purpose||'呈现商品已知外形'+i,scene:'不布置装饰的展示空间',props:[],lighting:principles.lighting,camera:principles.camera,visibleParts:principles.visibleParts}))};
-   }else if(prompt.startsWith('仅生成三个供选择的整套视觉方向')){
+   else if(prompt.startsWith('仅生成三个供选择的整套视觉方向')){
     calls.push('visual');assert.ok(!prompt.includes(JSON.stringify(principles)));result={styleDirections:['简约','安静','轻快'].map((name,i)=>({title:name,theme:name+'表达',concept:'采用'+name+'气质配色',visualHook:'外形'+i,palette:['灰','米','蓝'][i],lighting:'遵守右上方来光',typography:'简洁字体'+i,sceneComposition:'遵守拍摄原则'}))};
    }else if(prompt.startsWith('为电商商品策划整套')){
-    calls.push('cards');const fixed=JSON.parse(prompt.split('本轮固定任务与拍摄说明：')[1].split('\n')[0]);
-    result={globalVisualDirection:'传播主题：已知外形',items:fixed.map((s,i)=>({taskId:s.id,name:'商品展示'+i,cateName:s.cateName,role:s.purpose,goal:s.purpose,description:'原构图'+i,prompt:'原稿场景和用光'+i,referenceImageNumbers:[1],lockedCopy:{headline:'',subheadline:'',paramText:''}}))};
+    calls.push('cards');const fixed=JSON.parse(prompt.split('只返回JSON：')[1].split('。以上为本次')[0]).items;
+    result={globalVisualDirection:'传播主题：已知外形',items:fixed.map((s,i)=>({taskId:s.taskId,name:'商品展示'+i,cateName:s.cateName,role:'呈现商品已知外形'+i,photography:{scene:'不布置装饰的展示空间',props:[],lighting:principles.lighting,camera:principles.camera,visibleParts:principles.visibleParts},description:'原构图'+i,prompt:'原稿场景和用光'+i,referenceImageNumbers:[1],lockedCopy:{headline:'',subheadline:'',paramText:''}}))};
    }else throw Error('Unexpected mock text request '+prompt.slice(0,40));
-   if(prompt.startsWith('为普通电商套图一次完成任务分配')){
-    if(rejectionMode==='unknown')result.tasks[0].pose='托底座（未知字段）';
-    if(rejectionMode==='basis')result.tasks[0].props=[{name:'餐盘',basis:['unknown-source']}];
+   if(prompt.startsWith('为电商商品策划整套')){
+    if(rejectionMode==='unknown')result.items[0].photography.pose='托底座（未知字段）';
+    if(rejectionMode==='basis')result.items[0].photography.props=[{name:'餐盘',basis:['unknown-source']}];
    }
-   const content=prompt.startsWith('为普通电商套图一次完成任务分配')&&rejectionMode==='invalid-json'?'{broken':JSON.stringify(result);
+   const content=prompt.startsWith('为电商商品策划整套')&&rejectionMode==='invalid-json'?'{broken':JSON.stringify(result);
    latestRawResponse='  '+JSON.stringify({id:'fixture-provider-response',choices:[{message:{content}}]},null,2)+'\n';
    res.end(latestRawResponse);
   }catch(e){res.statusCode=500;res.end(JSON.stringify({error:e.message}));}
@@ -58,13 +54,13 @@ test('HTTP photography rejection retains raw response and field evidence without
   rejectionMode=mode;
   await api(`/api/projects/${p.id}/plan`,'POST',{},mode==='invalid-json'?500:409);
   p=await api(`/api/projects/${p.id}`);
-  const evidence=rows('photographyRejections').find(e=>e.projectId===p.id&&e.rawResponse===latestRawResponse);
+  const evidence=rows('planningRejections').find(e=>e.projectId===p.id&&e.rawResponse===latestRawResponse);
   assert.ok(evidence,'the current rejected response must have its own evidence');
   assert.equal(evidence.rawResponse,latestRawResponse);assert.equal(evidence.responseUnavailable,false);
-  assert.equal(evidence.stage,'photographyTasks');assert.equal(evidence.field,field);
+  assert.equal(evidence.stage,'cards');assert.equal(evidence.field,field);
   if(fragment!==null)assert.equal(evidence.fragment,fragment);else assert.ok(evidence.fragment.includes('{broken'));
   assert.equal(p.setsPhotography?.tasks,undefined);assert.equal(p.planningSteps.photographyTasks,undefined);
-  assert.deepEqual(p.cards,before.cards);assert.deepEqual(p.setsPhotography.principles,before.setsPhotography?.principles);
+  assert.deepEqual(p.cards,before.cards);assert.deepEqual(p.setsPhotography?.principles,before.setsPhotography?.principles);
   assert.deepEqual(p.planningSteps.photographyPrinciples,before.planningSteps.photographyPrinciples);
   assert.equal(rows('pointReservations').find(r=>r.id===evidence.reservationId).status,'refunded');
   assert.equal(images.length,0);

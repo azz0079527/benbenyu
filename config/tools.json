@@ -72,7 +72,7 @@
     },
     {
       "id": "single",
-      "name": "单图创作",
+      "name": "AI商品图",
       "icon": "image",
       "description": "白底、场景、卖点三种商品图方案",
       "status": "ready"
