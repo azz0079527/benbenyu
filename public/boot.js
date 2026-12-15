@@ -1,15 +1,65 @@
 import { requireLogin, connectAccount, currentAccount } from '/auth.js';
 import {setPageRefreshPreparation} from '/page-update.js';
+function startupFailed(error){
+ console.error('拾光工作区启动失败',error);
+ delete globalThis.ShelfieInitialSets;
+ const loading=document.querySelector('#app > .loading');
+ if(!loading)return;
+ loading.textContent='工作区加载失败，请刷新重试。若仍未恢复，请检查本地服务是否已更新。';
+ const retry=document.createElement('button');
+ retry.type='button';
+ retry.textContent='重新加载';
+ retry.addEventListener('click',()=>location.reload());
+ loading.append(' ',retry);
+}
+
+async function start(){
 await requireLogin();
 document.body.dataset.accountRole=currentAccount().role;
-// Register independent workspaces concurrently before the first render.
-await Promise.all([
- import('/replica.js').catch(() => { console.info('图像复刻模块将在服务更新后可用。'); }),
- import('/talent.js'), import('/clothing.js'), import('/smart.js'),
- import('/anyedit.js'), import('/retouch.js'), import('/whitebg.js'),
- import('/aiediting.js').catch(() => { console.info('AI 编辑模块尚未就绪，其余页面可正常使用。'); }),
- import('/shop.js')
+// Keep literal imports so the server can version each dependency.
+const loaders=new Map([
+ ['replica',()=>import('/replica.js')],
+ ['clothing',()=>Promise.all([import('/talent.js'),import('/clothing.js')])],
+ ['smart',()=>import('/smart.js')],
+ ['anyedit',()=>import('/anyedit.js')],
+ ['retouch',()=>import('/retouch.js')],
+ ['whitebg',()=>import('/whitebg.js')],
+ ['aiediting',()=>import('/aiediting.js')]
 ]);
+const pendingModules=new Map();
+globalThis.ShelfieLoadWorkspace=(kind,context)=>{
+ const key=['highlights','closeup'].includes(kind)?'whitebg':kind;
+ const load=loaders.get(key);
+ if(!load)return;
+ if(!pendingModules.has(key)){
+  const pending=load().then(()=>{
+   if(key==='clothing')globalThis.ShelfieClothing.bind(context());
+   if(key==='replica')globalThis.ShelfieReplica.bind(context());
+  }).catch(error=>{
+   pendingModules.delete(key);
+   throw new Error('工作区加载失败，请保存当前内容后刷新重试。',{cause:error});
+  });
+  pendingModules.set(key,pending);
+ }
+ return pendingModules.get(key);
+};
+const shop=import('/shop.js');
+// Only overlap a read after authentication. Consume it once on the same route.
+const initialHash=location.hash;
+if(/^#sets(?:\/[a-zA-Z0-9_-]{1,100})?$/.test(initialHash)){
+ const url='/api/state?setsPage=1&setsSpace=&setsExamples=0';
+ const id=initialHash.split('/')[1];
+ const headers={'X-State-View':'workspace','X-Project-View':'summary'};
+ if(id)headers['X-Active-Project']=id;
+ const pending=fetch(url,{headers}).catch(()=>null);
+ globalThis.ShelfieInitialSets=(path,actual)=>{
+  if(location.hash!==initialHash||path!==url||actual['X-State-Revision']||
+    actual['X-State-View']!=='workspace'||actual['X-Project-View']!=='summary'||
+    actual['X-Active-Project']!==id||actual['X-Workspace-Kind'])return null;
+  return pending;
+ };
+}
+const {connectShop}=await shop;
 const labRoute=()=>location.hash.split('/')[0]==='#sets-lab';
 // A module switch only mounts a workspace; it never saves the departing draft.
 let appModule,labModule,showingLab=labRoute(),switchQueue=Promise.resolve(),pendingSwitches=0;
@@ -32,12 +82,17 @@ window.addEventListener('hashchange',()=>{
 });
 // Initialize the shared shell/services once even for a direct lab URL.
 appModule=await import('/app.js');
+delete globalThis.ShelfieInitialSets;
 if(showingLab){appModule.suspendWorkspace();labModule=await import('/sets-lab.js');await labModule.mountWorkspace();}
 connectAccount();
-const {connectShop}=await import('/shop.js');connectShop();
+connectShop();
 const {connectPlanCosts}=await import('/plan-cost.js');
 const planCostCss=document.createElement('link');planCostCss.rel='stylesheet';planCostCss.href='/plan-cost.css';document.head.append(planCostCss);
 connectPlanCosts(()=>globalThis.ShelfiePlanDraft?.());
+
+}
+
+await start().catch(startupFailed);
 
 function mountBackToTop() {
  const app = document.querySelector('#app');

@@ -1846,3 +1846,22 @@ body:has(.plan-drawer:not([hidden])) #ai-analysis-notice {
 #project-results .sets-pager button:hover:not(:disabled){border-color:#326aff;color:#2455d5}
 #project-results .sets-pager button[aria-current=page]{background:#326aff;color:white;border-color:#326aff}
 #project-results .sets-pager button:disabled{opacity:.45;cursor:default}
+
+/* Keep the existing text faces. Resolve toolbar and batch symbols locally
+   before asking the browser to search system fallback fonts. */
+#app.page-sets:not(.page-aplus):not(.page-clothing):not(.page-smart):not(.page-replica):not(.lab-app){
+  font-family:"Segoe UI","Microsoft YaHei","Segoe UI Symbol","Cambria Math",sans-serif;
+}
+
+/* Desktop sets grid only. Keep menus, collapsed batches and the first two
+   tasks in normal flow. Chrome remembers the real height after first paint. */
+@media (min-width: 801px) {
+  @container artwork (min-width: 360px) {
+    .sets-grid-batch:nth-of-type(n+3):not(:has(details[open], .compact-batch-images[hidden])) {
+      /* Estimate each row from the 3:4 tile, 12px gaps and action strip. */
+      --tile-width: (100cqw - 83px - (var(--gallery-columns) - 1) * 12px) / var(--gallery-columns);
+      content-visibility: auto;
+      contain-intrinsic-block-size: auto calc(177px + var(--batch-rows) * (var(--tile-width) * 4 / 3 + 53px));
+    }
+  }
+}

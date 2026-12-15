@@ -167,3 +167,12 @@
 #app .whitebg-size-trigger { min-height: 44px; padding: 10px 12px; font-size: 14px; }
 #app .whitebg-size-trigger .whitebg-select-arrow { flex: none; margin-inline-start: auto; padding-inline-start: 4px; font-size: .8em; color: var(--color-text); line-height: normal; }
 #app .whitebg-size-trigger[aria-expanded="true"] { border-color: var(--color-primary); outline: 1px solid var(--color-primary); outline-offset: 0; }
+.detail-reference>small,.detail-options small{font-size:12px;color:#687488}
+.detail-options{display:grid;gap:10px;margin:16px 0;font-size:13px}
+.detail-options>div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.detail-options>div>label:has(input){flex:1;min-width:0;display:grid;gap:6px}
+.detail-options :is(input,textarea,select){font:inherit;color:inherit;min-width:0;width:100%;background:white;border:1px solid #dce2ed;border-radius:9px;padding:9px;box-sizing:border-box}
+.detail-options textarea{resize:vertical;line-height:1.6}
+.detail-options select{width:135px}
+.detail-options button{font-size:12px;color:#315fcd;background:#eff4ff;border-radius:8px;padding:6px 10px}
+.detail-options button:disabled{opacity:.55}

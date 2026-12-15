@@ -1,3 +1,5 @@
+import {highlightsFields,highlightsBatch,highlightAssist,highlightKeys} from './lib/highlights.mjs';
+import {closeupFields,closeupBatch} from './lib/closeup.mjs';
 import {strategyInputKey} from './lib/creative-strategy.mjs';
 import {setsPurchaseStrategyInput,setsPurchaseStrategyPrompt,normalizeSetsPurchaseStrategy} from './lib/sets-purchase-strategy.mjs';
 import {API_TOOLS,toolSettings,toolForPath,saveToolModels,toolReport} from './lib/tool-models.mjs';
@@ -87,7 +89,7 @@ function workspaceInfo(req){return {config:availableConfig(),talentOptions,talen
 function stateToken(actor,version,view){
   return createHash('sha256').update(JSON.stringify([actor.id,actor.role,version,view])).digest('base64url');
 }
-function stateDelta(changes,view){
+function stateDelta(changes,view,visible=null){
   const groups=new Map();
   function add(kind,id,insert=false){
     if(!groups.has(kind))groups.set(kind,new Map());
@@ -107,7 +109,7 @@ function stateDelta(changes,view){
     for(const [id,insert] of ids){
       const row=store.get(kind,id);
       if(!row)continue;
-      if(kind==='jobs'&&row.batchId)add('batches',row.batchId);
+      if(kind==='jobs'&&row.batchId&&(!visible||visible.batches.has(row.batchId)))add('batches',row.batchId);
       if((kind==='assets'||kind==='projectSpaces')&&row.deleted){removed.push(id);continue;}
       const value=kind==='assets'?assetView(row):kind==='batches'?batchSummary(row,store.batchJobs(id)):row;
       rows.push(workspaceRow(view,kind,value));
@@ -195,7 +197,7 @@ function validateDraft(b,previous={}){
   const material=Object.hasOwn(b,'material')?normalizeMaterial(b.material):previous.material||'';
   const temperatureRange=String(Object.hasOwn(b,'temperatureRange')?b.temperatureRange??'':previous.temperatureRange||'').replace(/[\r\n\t]/g,' ').trim().slice(0,120);
   b={...b,brief:syncTemperatureBrief(syncMaterialBrief(text(b.brief),material,previous.material,{includeMaterialInSellingPoints:!isSets}),temperatureRange,previous.temperatureRange)};
-  previous={...previous,material,temperatureRange,...galleryFields(b,previous,config),...clothingFields(b,previous,k=>find('assets',k)),...replicaFields(b,previous,k=>store.get('assets',k)),...smartFields(b,previous,k=>store.get('assets',k)),...anyeditFields(b,previous,k=>store.get('assets',k)),...retouchFields(b,previous,k=>store.get('assets',k)),...whitebgFields(b,previous,k=>store.get('assets',k)),...editingFields(b,previous,k=>store.get('assets',k))};
+  previous={...previous,material,temperatureRange,...galleryFields(b,previous,config),...clothingFields(b,previous,k=>find('assets',k)),...replicaFields(b,previous,k=>store.get('assets',k)),...smartFields(b,previous,k=>store.get('assets',k)),...anyeditFields(b,previous,k=>store.get('assets',k)),...retouchFields(b,previous,k=>store.get('assets',k)),...highlightsFields(b,previous,k=>store.get('assets',k)),...closeupFields(b,previous,k=>store.get('assets',k)),...whitebgFields(b,previous,k=>store.get('assets',k)),...editingFields(b,previous,k=>store.get('assets',k))};
   const market=config.markets[b.market]?b.market:'中国大陆';
   const platforms=config.markets[market];
   const platform=platforms.includes(b.platform)?b.platform:platforms[0];
@@ -206,7 +208,7 @@ function validateDraft(b,previous={}){
     previous={...previous,analysisContext:savedStyle.analysisContext,archivedPlatformStyle:savedStyle.archivedPlatformStyle};
   }
   if(isSets&&Array.isArray(b.assetIds)&&new Set(b.assetIds).size>6)fail(400,'同一企划最多添加 6 张图片。');
-  const assets=(b.kind||previous.kind)==='whitebg'?[...(previous.whitebg?.sourceIds||[])]: (b.kind||previous.kind)==='retouch'?[...(previous.retouch?.sourceIds||[])]:Array.isArray(b.assetIds)?[...new Set(b.assetIds)].slice(0,(b.kind||previous.kind)==='smart'?10:6):[];
+  const assets=['highlights','closeup'].includes(b.kind||previous.kind)?previous.assetIds:(b.kind||previous.kind)==='whitebg'?[...(previous.whitebg?.sourceIds||[])]: (b.kind||previous.kind)==='retouch'?[...(previous.retouch?.sourceIds||[])]:Array.isArray(b.assetIds)?[...new Set(b.assetIds)].slice(0,(b.kind||previous.kind)==='smart'?10:6):[];
   for(const k of assets){const a=find('assets',k);if(a.deleted)fail(400,'所选素材已归档。');}
   if(previous.materialRecommendationAssetIds&&JSON.stringify(assets)!==JSON.stringify(previous.materialRecommendationAssetIds))previous={...previous,materialRecommendations:[],materialRecommendationAssetIds:[]};
   const taskContext={...previous,...b,...skuFields(b,previous),assetPurposes:previous.assetPurposes,ratio:config.ratios.includes(b.ratio)?b.ratio:'1:1',quality:config.qualities.includes(b.quality)?b.quality:'auto'};
@@ -218,7 +220,7 @@ function validateDraft(b,previous={}){
   const selectedStyleDirectionId=requestedSelection==='custom'||previous.styleDirections?.some(d=>d.id===requestedSelection)?requestedSelection:null;
   previous={...previous,selectedStyleDirectionId,textMode:['auto','live','demo'].includes(b.textMode)?b.textMode:previous.textMode||'auto',analysisEdited:previous.analysisSource==='ai'&&(previous.analysisEdited||text(b.brief)!==previous.brief)};
   const directionSelection=(b.kind||previous.kind)==='sets'?savedDirectionSelection(b,{...previous,selectedStyleDirectionId:oldSelection}):null;
-  const result={...previous,workspaceReset:previous.workspaceReset===true||b.workspaceReset===true,id:previous.id||id(),name:text(b.name,120)||'未命名商品企划',kind:['aiediting','whitebg','retouch','anyedit','smart','sets','clothing','aplus','replica','single','video'].includes(b.kind)?b.kind:'sets',assetIds:assets,product:text(b.product,120),brief:text(b.brief),style:text(b.style,1500),market,platform,language,ratio:config.ratios.includes(b.ratio)?b.ratio:'1:1',quality:config.qualities.includes(b.quality)?b.quality:'auto',count:Math.min(16,Math.max(1,Number(b.count)||6)),singleType:['白底主图','生活场景','核心卖点'].includes(b.singleType)?b.singleType:'白底主图',mode:b.kind==='replica'||b.mode==='live'?'live':'demo',cards,planSource:previous.planSource||'manual',createdAt:previous.createdAt||now(),updatedAt:now(),...directionSelection};
+  const result={...previous,workspaceReset:previous.workspaceReset===true||b.workspaceReset===true,id:previous.id||id(),name:text(b.name,120)||'未命名商品企划',kind:['aiediting','highlights','closeup','whitebg','retouch','anyedit','smart','sets','clothing','aplus','replica','single','video'].includes(b.kind)?b.kind:'sets',assetIds:assets,product:text(b.product,120),brief:text(b.brief),style:text(b.style,1500),market,platform,language,ratio:config.ratios.includes(b.ratio)?b.ratio:'1:1',quality:config.qualities.includes(b.quality)?b.quality:'auto',count:Math.min(16,Math.max(1,Number(b.count)||6)),singleType:['白底主图','生活场景','核心卖点'].includes(b.singleType)?b.singleType:'白底主图',mode:b.kind==='replica'||b.mode==='live'?'live':'demo',cards,planSource:previous.planSource||'manual',createdAt:previous.createdAt||now(),updatedAt:now(),...directionSelection};
   if(isClothing&&previous.quality!==result.quality&&result.clothingPlanSignature===clothingSignature({...result,quality:previous.quality})){
     result.clothingPlanSignature=clothingSignature(result);
   }
@@ -380,7 +382,7 @@ function applyReviewedSetsCopy(project,review){
  }
 function enqueue(project,b){
   if(project.kind==='sets'&&project.setsPlanNeedsReview)fail(409,'套图方案待更新，请按当前商品资料和人群重新策划。');
-  if(['aiediting','replica','smart','whitebg','retouch','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用生成入口。');
+  if(['aiediting','replica','smart','highlights','closeup','whitebg','retouch','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用生成入口。');
   if(project.kind==='clothing')validateClothingGeneration(project);
   if(project.kind==='video')fail(400,'当前视频工作台仅支持分镜策划与导出。');
   if(project.mode==='live')requireLive(cfg());
@@ -459,7 +461,8 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         return await sendStateResponse(req,res,{revision,...workspaceInfo(req),...historyState(store,request,assetView)});
       }
       const compact=requested==='workspace'&&req.headers['x-project-view']==='summary';
-      const view=compact?'compact':['home','workspace'].includes(requested)?requested:'full';
+      const aplus=compact&&req.headers['x-workspace-kind']==='aplus'&&!url.searchParams.has('setsPage');
+      const view=aplus?'aplus':compact?'compact':['home','workspace'].includes(requested)?requested:'full';
       const activeId=req.headers['x-active-project'];
       // A changed project in a delta always includes its complete editor data.
       const projectsForView=()=>{
@@ -496,21 +499,26 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       }
       const version=store.stateVersion(),revision=stateToken(req.actor,version,view);
       const prior=req.headers['x-state-revision'],base=stateBases.get(prior);
-      stateBases.set(revision,version);
+      if(prior===revision)return await sendStateResponse(req,res,{unchanged:true});
+      const ids=aplus?store.aplusIds():null;
+      // Rebuild after a change of membership, including project kind changes.
+      const membership=ids?createHash('sha256').update(JSON.stringify([[...ids.jobs],[...ids.batches]])).digest('hex'):null;
+      stateBases.set(revision,{version,membership});
       if(stateBases.size>512)stateBases.delete(stateBases.keys().next().value);
-      if(req.headers['x-state-revision']===revision){
-        return await sendStateResponse(req,res,{unchanged:true});
+      if(req.headers['x-state-delta']==='1'&&base&&base.membership===membership&&stateToken(req.actor,base.version,view)===prior){
+        const changes=store.stateChanges(base.version,version);
+        if(changes){
+          const visible=ids?changes.filter(w=>!ids[w.kind]||ids[w.kind].has(w.id)):changes;
+          return await sendStateResponse(req,res,{revision,delta:stateDelta(visible,view,ids)});
+        }
       }
-      if(req.headers['x-state-delta']==='1'&&base&&stateToken(req.actor,base,view)===prior){
-        const changes=store.stateChanges(base,version);
-        if(changes)return await sendStateResponse(req,res,{revision,delta:stateDelta(changes,view)});
-      }
+      const records=kind=>ids?Array.from(ids[kind],id=>store.get(kind,id)).filter(Boolean):store.list(kind);
       // Group once instead of scanning the entire job list for each batch.
       const home=view==='home'?store.homeRows():null;
-      const jobs=home?.jobs??store.list('jobs').map(j=>workspaceRow(view,'jobs',j));
+      const jobs=home?.jobs??records('jobs').map(j=>workspaceRow(view,'jobs',j));
       const grouped=Map.groupBy(jobs,j=>j.batchId);
       const projects=home?home.projects.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)):projectsForView();
-      return await sendStateResponse(req,res,{revision,...workspaceInfo(req),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects,jobs,batches:(home?.batches??store.list('batches')).map(b=>workspaceRow(view,'batches',batchSummary(b,grouped.get(b.id)||[])))});
+      return await sendStateResponse(req,res,{revision,...workspaceInfo(req),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects,jobs,batches:(home?.batches??records('batches')).map(b=>workspaceRow(view,'batches',batchSummary(b,grouped.get(b.id)||[])))});
     }
 
     if(req.method==='POST'&&p==='/api/talent-jobs'){
@@ -564,6 +572,35 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     if(req.method==='POST'&&p==='/api/replica/polish'){
       const b=await body(req);if(typeof b.prompt!=='string'||!b.prompt.trim()||b.prompt.length>2000)fail(400,'请填写 1–2000 字的补充说明。');
       return json(res,200,{prompt:await polishReplicaPrompt(cfg(),b.prompt)});
+    }
+    const productMatch=p.match(/^\/api\/projects\/([^/]+)\/(closeup|highlights)-(generate|fill|polish)$/);
+    if(req.method==='POST'&&productMatch){
+      const project=find('projects',productMatch[1]),b=await body(req);
+      const [, ,kind,action]=productMatch,highlights=kind==='highlights';
+      if(project.kind!==kind)fail(400,'请从对应商品图模块进入。');
+      const validate=highlights?highlightsFields:closeupFields;
+      const checked={...project,...validate(project,{},k=>store.get('assets',k))};
+      if(action!=='generate'){
+        const s=checked[kind],fill=action==='fill';
+        if(!s.sourceIds.length)fail(400,'请先上传商品图。');
+        if(!fill&&!s.prompt.trim())fail(400,'请填写细节补充。');
+        const instruction=highlights?highlightAssist(s,fill):fill
+          ?'识别商品类别，选择最适合的展示形式（单细节展示、多细节拼接展示、细节 + 功能关联、细节 + 材质对比、细节 + 使用痕迹）。仅返回 JSON {"productType":"具体品类","display":"展示形式"}。'
+          :'润色为中文商品微距摄影指令，保留用户原意与商品真实特征，不臆造材质。只返回 JSON {"prompt":"2000字以内"}。原文：'+s.prompt;
+        const result=await smartTextPlan(cfg(),instruction,[find('assets',s.sourceIds[0])]);
+        const fields=fill?(highlights?highlightKeys:['productType','display']):['prompt'];
+        if(fields.some(k=>typeof result?.[k]!=='string'||!result[k].trim()||result[k].length>(fill?80:2000)))fail(400,'返回内容无效，请重试。');
+        return json(res,200,Object.fromEntries(fields.map(k=>[k,result[k].trim()])));
+      }
+      if(typeof b.requestId!=='string'||! /^[a-zA-Z0-9-]{12,80}$/.test(b.requestId))fail(400,'缺少有效提交标识。');
+      const existing=store.list('batches').find(v=>v.kind===kind&&v.projectId===project.id&&v.requestId===b.requestId);
+      if(existing)return json(res,200,{batchId:existing.id,jobs:store.batchJobs(existing.id)});
+      if(b.updatedAt!==project.updatedAt)fail(409,'参数已更新，请刷新后重试。');
+      if(store.list('jobs').some(j=>j.projectId===project.id&&['queued','running'].includes(j.status)))fail(409,'当前仍有生成任务，请稍候。');
+      if(project.mode==='live')requireLive(cfg());
+      const queued=(highlights?highlightsBatch:closeupBatch)(checked,cfg(),b.requestId);
+      store.transaction(()=>{store.put('batches',queued.batch);queued.jobs.forEach(j=>store.put('jobs',j));store.put('projects',{...project,workspaceClosed:false});});
+      json(res,202,{batchId:queued.batch.id,jobs:queued.jobs});void work();return;
     }
     const whitebgMatch=p.match(/^\/api\/projects\/([^/]+)\/whitebg-generate$/);
     if(req.method==='POST'&&whitebgMatch){
@@ -845,7 +882,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       }
       if(req.method==='PUT'&&!action){const b=await body(req);const latest=find('projects',project.id);if(latest.planningStatus==='running'&&latest.kind!=='sets')fail(409,'该企划正在策划，完成后再修改资料。');if(b.updatedAt&&b.updatedAt!==latest.updatedAt)fail(409,'方案已在其他页面更新，请刷新后重试。');const next=validateDraft(b,latest);await checkSetsProductImages(next,latest,req);const current=find('projects',project.id);if(current.updatedAt!==latest.updatedAt||current.planningStatus!==latest.planningStatus)fail(409,'图片校验期间企划已变化，请刷新后重试。');return json(res,200,store.put('projects',next));}
       if(req.method==='GET'&&!action)return json(res,200,project);
-      if(req.method==='POST'&&action==='plan'&&['aiediting','smart','replica','whitebg','retouch','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用策划入口。');
+      if(req.method==='POST'&&action==='plan'&&['aiediting','smart','replica','highlights','closeup','whitebg','retouch','anyedit'].includes(project.kind))fail(400,'请使用当前模块的专用策划入口。');
       if(req.method==='POST'&&action==='plan'){
         if(project.planningStatus==='running')fail(409,'该企划正在策划，请等待完成。');
         if(activeSetsStrategies.has(project.id))fail(409,'请等待策略文案生成完成。');
@@ -1159,7 +1196,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       if(url.searchParams.has('download'))res.setHeader('Content-Disposition',`attachment; filename="${a.filename}"`);
       res.end(bytes);return;
     }
-    if(req.method==='GET'&&['/','/index.html',ADMIN_ENTRY,ADMIN_ENTRY+'/','/admin.js','/provider-admin.js','/admin.css','/costs.js','/memberships-admin.js','/shop.js','/plan-cost.js','/plan-cost.css','/management.js','/management.css','/auth.js','/auth.css','/auth-product.svg','/app.js','/visual-directions.js','/sets-lab.js','/sets-lab.css','/boot.js','/page-update.js','/page-update.css','/smart.js','/smart.css','/retouch.js','/retouch.css','/whitebg.js','/whitebg.css','/anyedit.js','/anyedit.css','/aiediting.js','/aiediting.css','/talent.js','/talent.css','/clothing.js','/clothing.css','/replica.js','/replica.css','/style.css','/brand-icon.svg'].includes(p)){
+    if(req.method==='GET'&&['/','/index.html',ADMIN_ENTRY,ADMIN_ENTRY+'/','/admin.js','/provider-admin.js','/admin.css','/costs.js','/memberships-admin.js','/shop.js','/plan-cost.js','/plan-cost.css','/management.js','/management.css','/auth.js','/auth.css','/auth-product.svg','/app.js','/visual-directions.js','/sets-lab.js','/sets-lab.css','/boot.js','/page-update.js','/page-update.css','/smart.js','/smart.css','/retouch.js','/retouch.css','/highlights.js','/whitebg.js','/whitebg.css','/anyedit.js','/anyedit.css','/aiediting.js','/aiediting.css','/talent.js','/talent.css','/clothing.js','/clothing.css','/replica.js','/replica.css','/style.css','/brand-icon.svg'].includes(p)){
       const file=(req.adminSite&&p==='/'||[ADMIN_ENTRY,ADMIN_ENTRY+'/'].includes(p))?'/admin.html':p==='/'?'/index.html':p;
       const extension=path.extname(file);
       const asset=pageVersion.asset(file.slice(1),url.searchParams.get('rev'));

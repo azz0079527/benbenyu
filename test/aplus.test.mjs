@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {workspaceContext} from './helpers/workspace-context.mjs';
+import {highlightOptions} from '../public/highlights.js';
 import {aplusModules} from '../lib/aplus.mjs';
 import {galleryFields,presetPlan,structuredPlan,galleryPrompt,snapshotBatch} from '../lib/gallery.mjs';
 const config=JSON.parse(await readFile(new URL('../config/tools.json',import.meta.url),'utf8'));
@@ -16,7 +17,8 @@ async function loadPageScripts(context){
   // This fixture renders the original A+ workspace, not the lab-only branch.
   if(file==='/sets-lab.js')continue;
   if(file==='/app.js')break;
-  const script=(await readFile(new URL('../public'+file,import.meta.url),'utf8')).replace(/^export (?=function )/gm,'').replace("import {currentAccount} from '/auth.js';", 'const currentAccount=()=>({});');
+  const script=(await readFile(new URL('../public'+file,import.meta.url),'utf8')).replace(/^export (?=function )/gm,'').replace("import {currentAccount} from '/auth.js';", 'const currentAccount=()=>({});')
+   .replace("import {highlightOptions} from './highlights.js';", 'const highlightOptions='+JSON.stringify(highlightOptions)+';');
   vm.runInContext(`(()=>{\n${script}\n})();`,context,{filename:file});
  }
  for(const component of ['ShelfieReplica','ShelfieClothing','ShelfieTalents'])assert.ok(context[component],`${component} must load before app.js`);

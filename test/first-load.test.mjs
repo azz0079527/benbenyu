@@ -69,6 +69,12 @@ test('套图优先加载前八个可见位置，保留后续懒加载、完整�
  assert.match(html,/b1-0\?thumb"[^>]*loading="eager"/);
  assert.match(html,/b2-3\?thumb"[^>]*loading="lazy"/);
  assert.match(html,/b1-0\?download"/);
+ assert.equal(html.match(/--batch-rows:2"/g).length,3);
+ assert.match(run('galleryColumns=2;compactBatchPanels(state.batches,state.jobs)'),/--batch-rows:3"/);
+ assert.match(run('galleryColumns=5;compactBatchPanels(state.batches,state.jobs)'),/--batch-rows:1"/);
+ assert.doesNotMatch(run("galleryView='list';compactBatchPanels(state.batches,state.jobs)"),/sets-grid-batch/);
+ assert.doesNotMatch(run("galleryView='grid';draft.kind='aplus';compactBatchPanels(state.batches,state.jobs)"),/sets-grid-batch/);
+ run("draft.kind='sets';galleryColumns=4");
  const pending=run("state.jobs[5].resultId=null;compactBatchPanels(state.batches,state.jobs)");
  assert.equal(pending.match(/loading="eager"/g).length,7);
  assert.match(pending,/b2-3\?thumb"[^>]*loading="lazy"/);
