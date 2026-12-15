@@ -4,7 +4,7 @@ import * as directions from '../../public/visual-directions.js';
 
 // Run the workspace with its real dependencies. Defer the initial navigation
 // until the test has supplied its route, project data and HTTP doubles.
-export async function workspaceContext(overrides={}){
+export async function workspaceContext(overrides={},beforeApp){
  const source=await readFile(new URL('../../public/app.js',import.meta.url),'utf8');
  const script=source
   .replace(/^import (\{[^}]+\}) from '\.\/visual-directions\.js';/m,'const $1 = directions;')
@@ -17,6 +17,7 @@ export async function workspaceContext(overrides={}){
   setInterval(){},clearTimeout(){},setTimeout(){},...overrides,
   document:{documentElement:{hasAttribute(){return false;}},addEventListener(){},querySelector(){return null;},querySelectorAll(){return [];},...overrides.document}
  });
+ if(beforeApp)await beforeApp(context);
  vm.runInContext(script,context,{filename:'public/app.js'});
  return context;
 }

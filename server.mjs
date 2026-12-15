@@ -38,7 +38,7 @@ import {commerceAnalysisPrompt,normalizeCommerceAnalysis} from './lib/commerce-r
 import {visualReviewPrompt,normalizeVisualReview,productReferenceJob} from './lib/visual-review.mjs';
 import http from 'node:http';
 import {historyRequest,historyState} from './lib/history-page.mjs';
-import {workspaceRow} from './lib/workspace-view.mjs';
+import {workspaceRow,projectSummary} from './lib/workspace-view.mjs';
 import {listThumbnail} from './lib/list-thumbnail.mjs';
 import {sendStateResponse} from './lib/state-response.mjs';
 import {createGenerationTiming} from './lib/generation-timing.mjs';
@@ -77,7 +77,7 @@ const pageVersion=await createPageVersion(path.join(ROOT,'public'));
 const DATA=process.env.STUDIO_DATA_DIR?path.resolve(process.env.STUDIO_DATA_DIR):path.join(ROOT,'data');
 await mkdir(path.join(DATA,'files'),{recursive:true});
 const requestContext=new AsyncLocalStorage();
-const management=createManagement(openStore(DATA),requestContext,()=>{const c=cfg(),images=c.modelEntries?c.modelEntries.filter(m=>m.type==='image'&&m.enabled).map(m=>m.model):[...new Set([...(config.imageModels||[]),c.imageModel,...store.list('jobs').map(j=>j.model)].filter(Boolean))],texts=c.modelEntries?c.modelEntries.filter(m=>m.type==='text'&&m.enabled).map(m=>m.model):[c.textModel].filter(Boolean);return {sizes:config.sizes,imageModel:c.imageModel,imageModels:images,textModels:texts,models:[...images,...texts],modelsManaged:!!c.modelEntries,tool:toolForPath(requestContext.getStore()?.req?.path),path:requestContext.getStore()?.req?.path||null,projectId:requestContext.getStore()?.req?.path?.match(/^\/api\/projects\/([^/]+)/)?.[1]||null};});
+const management=createManagement(openStore(DATA),requestContext,({includeHistory=true}={})=>{const c=cfg(),images=c.modelEntries?c.modelEntries.filter(m=>m.type==='image'&&m.enabled).map(m=>m.model):[...new Set([...(config.imageModels||[]),c.imageModel,...(includeHistory?store.list('jobs').map(j=>j.model):[])].filter(Boolean))],texts=c.modelEntries?c.modelEntries.filter(m=>m.type==='text'&&m.enabled).map(m=>m.model):[c.textModel].filter(Boolean);return {sizes:config.sizes,imageModel:c.imageModel,imageModels:images,textModels:texts,models:[...images,...texts],modelsManaged:!!c.modelEntries,tool:toolForPath(requestContext.getStore()?.req?.path),path:requestContext.getStore()?.req?.path||null,projectId:requestContext.getStore()?.req?.path?.match(/^\/api\/projects\/([^/]+)/)?.[1]||null};});
 const store=ownedStore(management.store,requestContext);
 migrateOwnership(management.store);
 const stateBases=new Map();
@@ -435,7 +435,8 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     if(req.method==='POST'&&p==='/api/account/generation-estimate'){
       const b=await body(req),previous=b.id?find('projects',b.id):{};
       const project=validateDraft(b,previous);
-      return json(res,200,estimateGeneration(project,cfg(),management.quote,management.imageDetails,store.list('jobs'),store.list('batches'),store.list('pointReservations')));
+      const {jobs,batches,reservations}=b.id?store.projectActivity(b.id):{jobs:[],batches:[],reservations:[]};
+      return json(res,200,estimateGeneration(project,cfg(),management.quote,management.imageDetails,jobs,batches,reservations));
     }
     if(req.method==='POST'&&p==='/api/account/plan-estimate'){
       const b=await body(req);if(!['sets','aplus','single','clothing','video'].includes(b.kind))fail(400,'当前模块不支持策划估价。');
@@ -455,7 +456,11 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         if(req.headers['x-state-revision']===revision)return await sendStateResponse(req,res,{unchanged:true});
         return await sendStateResponse(req,res,{revision,...workspaceInfo(req),...historyState(store,request,assetView)});
       }
-      const view=['home','workspace'].includes(requested)?requested:'full';
+      const compact=requested==='workspace'&&req.headers['x-project-view']==='summary';
+      const view=compact?'compact':['home','workspace'].includes(requested)?requested:'full';
+      const activeId=req.headers['x-active-project'];
+      // A changed project in a delta always includes its complete editor data.
+      const projectRow=p=>compact&&p.id!==activeId?projectSummary(p):workspaceRow(view,'projects',p);
       const version=store.stateVersion(),revision=stateToken(req.actor,version,view);
       const prior=req.headers['x-state-revision'],base=stateBases.get(prior);
       stateBases.set(revision,version);
@@ -469,7 +474,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       }
       // Group once instead of scanning the entire job list for each batch.
       const jobs=store.list('jobs').map(j=>workspaceRow(view,'jobs',j)),grouped=Map.groupBy(jobs,j=>j.batchId);
-      return await sendStateResponse(req,res,{revision,...workspaceInfo(req),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects:store.list('projects').map(p=>workspaceRow(view,'projects',p)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),jobs,batches:store.list('batches').map(b=>workspaceRow(view,'batches',batchSummary(b,grouped.get(b.id)||[])))});
+      return await sendStateResponse(req,res,{revision,...workspaceInfo(req),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects:store.list('projects').map(projectRow).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),jobs,batches:store.list('batches').map(b=>workspaceRow(view,'batches',batchSummary(b,grouped.get(b.id)||[])))});
     }
 
     if(req.method==='POST'&&p==='/api/talent-jobs'){
@@ -794,7 +799,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         return json(res,201,store.put('projects',next));
       }
       if(req.method==='POST'&&action==='leave'){
-        const generated=store.list('jobs').some(j=>j.projectId===project.id)||store.list('batches').some(b=>b.projectId===project.id);
+        const generated=store.projectActivity(project.id,true);
         if(project.kind!=='replica'&&!generated&&!project.workspaceReset&&!project.cards?.length&&!project.planningStatus)store.put('projects',{...project,workspaceClosed:true});
         return json(res,200,{generated});
       }

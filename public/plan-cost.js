@@ -56,25 +56,55 @@ export function connectPlanCosts(getDraft){
       if(quote===current)schedule();
     }
   }
-  let generationVersion=0;
+  let generation,version=0,retryGeneration;
+  function invalidateGeneration(){
+    version++;
+    clearTimeout(retryGeneration);
+    schedule();
+  }
   async function updateGeneration(){
-    const project=getDraft(),button=root.querySelector('.generate-bar [data-action="generate"]');if(!project||!button)return;
+    const project=getDraft(),button=root.querySelector('.generate-bar [data-action="generate"]');
+    if(!project||!button){generation=null;return;}
     let box=button.previousElementSibling;
-    if(!box?.classList.contains('generation-cost')){box=document.createElement('div');box.className='plan-cost generation-cost';box.setAttribute('role','status');box.setAttribute('aria-live','polite');button.before(box);}
-    const version=++generationVersion;
+    if(!box?.classList.contains('generation-cost')){
+      box=document.createElement('div');box.className='plan-cost generation-cost';
+      box.setAttribute('role','status');box.setAttribute('aria-live','polite');button.before(box);
+    }
+    const key=JSON.stringify(project);
+    // Keep one request in flight. Recheck the latest inputs after it settles.
+    if(generation?.pending){
+      if(generation.key!==key||generation.version!==version)generation.again=true;
+      return;
+    }
+    if(generation?.key===key&&generation.version===version){
+      if(box.textContent!==generation.value)box.textContent=generation.value;
+      return;
+    }
+    clearTimeout(retryGeneration);
+    const current=generation={key,version,pending:true};
     try{
-      const response=await fetch('/api/account/generation-estimate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(project)}),r=await response.json();
-      if(version!==generationVersion||!box.isConnected)return;if(!response.ok)throw Error(r.error||'估算失败');
-      const value=`已选 ${r.taskCount} 个任务 · ${r.imageCount} 张图片\n预计消耗 ${format(r.expected)} 积分\n实际消耗 ${format(r.actual)} 积分\n${r.scope}${r.pending?' · 尚有 '+r.pending+' 张未结算':''}`;
-      if(box.textContent!==value)box.textContent=value;
-    }catch(error){if(version===generationVersion&&box.isConnected)box.textContent='暂无法计算积分：'+error.message;}
+      const response=await fetch('/api/account/generation-estimate',{method:'POST',headers:{'Content-Type':'application/json'},body:key});
+      const r=await response.json();
+      if(!response.ok)throw Error(r.error||'估算失败');
+      current.value=`已选 ${r.taskCount} 个任务 · ${r.imageCount} 张图片\n预计消耗 ${format(r.expected)} 积分\n实际消耗 ${format(r.actual)} 积分\n${r.scope}${r.pending?' · 尚有 '+r.pending+' 张未结算':''}`;
+    }catch(error){
+      current.value='暂无法计算积分：'+error.message;
+      if(generation===current)retryGeneration=setTimeout(invalidateGeneration,15000);
+    }finally{
+      current.pending=false;
+      if(generation===current){
+        if(current.again||version!==current.version||!box.isConnected||JSON.stringify(getDraft())!==key)schedule();
+        else if(box.textContent!==current.value)box.textContent=current.value;
+      }
+    }
   }
   function schedule(){clearTimeout(timer);timer=setTimeout(()=>{update();updateGeneration();},180);}
   new MutationObserver(records=>{
-    if(records.some(r=>!r.target.closest?.('.plan-cost')&&[...r.addedNodes,...r.removedNodes].some(node=>!node.classList?.contains('plan-cost'))))schedule();
+    if(records.some(r=>!r.target.closest?.('.plan-cost,[data-action="analysis-monitor"],[data-action="visual-monitor"],#analysis-monitor-content')&&[...r.addedNodes,...r.removedNodes].some(node=>!node.classList?.contains('plan-cost'))))schedule();
   }).observe(root,{childList:true,subtree:true});
   root.addEventListener('input',schedule);root.addEventListener('change',schedule);schedule();
-  function refreshQuotes(){clearTimeout(retryTimer);if(quote)quote.refresh=true;schedule();}
+  function refreshQuotes(){clearTimeout(retryTimer);if(quote)quote.refresh=true;invalidateGeneration();}
+  window.addEventListener('shelfie-generation-updated',invalidateGeneration);
   window.addEventListener('focus',refreshQuotes);
   window.addEventListener('online',refreshQuotes);
   window.addEventListener('shelfie-prices-updated',refreshQuotes);

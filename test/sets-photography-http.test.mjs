@@ -102,6 +102,14 @@ test('local mock HTTP workflow caches photography, retains ids on replan, and se
   if(view==='workspace')assert.deepEqual(snapshot.projects,full.projects);
   assert.ok(bytes(snapshot)<bytes(full));
  }
+ const compact=async id=>(await authenticatedFetch(base+'/api/state',{headers:{'X-State-View':'workspace','X-Project-View':'summary',...(id?{'X-Active-Project':id}:{})}})).json();
+ const lite=await compact();
+ assert.equal(lite.projects.find(row=>row.id===p.id).summaryOnly,true);
+ assert.equal(lite.projects.find(row=>row.id===p.id).cards,undefined);
+ assert.deepEqual((await compact(p.id)).projects.find(row=>row.id===p.id),full.projects.find(row=>row.id===p.id));
+ const estimate=await api('/api/account/generation-estimate','POST',p);
+ assert.equal(estimate.pending,0);
+ assert.equal(estimate.taskCount,4);
  const history=await viewState('history');
  assert.equal(history.history.jobs.count,4);
  assert.equal(history.history.batches.count,1);

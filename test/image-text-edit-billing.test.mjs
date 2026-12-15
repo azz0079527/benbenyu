@@ -21,7 +21,8 @@ test('文字编辑非零报价、改价快照、失败退款、重试、余额�
  async function release(){for(let i=0;i<100&&!pending.length;i++)await new Promise(r=>setTimeout(r,10));assert.ok(pending.length);pending.shift()();}
  await prices(15);await credit(100);
  const asset=await api('/api/assets','POST',{name:'cup.png',data:'data:image/png;base64,'+png},201);
- let p=await api('/api/projects','POST',{kind:'sets',product:'啤酒杯',assetIds:[asset.id],planningMode:'free',freeTypes:[{typeId:'white',count:1}],executionMode:'confirm',textMode:'demo',mode:'live'},201);
+ // Sets lock their copy. Use an editable single image for the text-edit billing flow.
+ let p=await api('/api/projects','POST',{kind:'single',product:'啤酒杯',assetIds:[asset.id],planningMode:'free',freeTypes:[{typeId:'white',count:1}],executionMode:'confirm',textMode:'demo',mode:'live'},201);
  p=await api(`/api/projects/${p.id}/plan`,'POST',{});const b=await api(`/api/projects/${p.id}/generate`,'POST',{},202),source=await settled(b.jobs[0].id);
  const route=`/api/jobs/${source.id}/edit-text`,estimate=()=>api(route+'/estimate');
  const q=await estimate(),startCalls=calls,before=await state();assert.equal(q.cost,15);assert.equal(q.balance,100);assert.equal(calls,startCalls);assert.equal((await state()).jobs.length,before.jobs.length);

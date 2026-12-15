@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {workspaceContext} from './helpers/workspace-context.mjs';
 import {aplusModules} from '../lib/aplus.mjs';
 import {galleryFields,presetPlan,structuredPlan,galleryPrompt,snapshotBatch} from '../lib/gallery.mjs';
 const config=JSON.parse(await readFile(new URL('../config/tools.json',import.meta.url),'utf8'));
@@ -15,13 +16,12 @@ async function loadPageScripts(context){
   // This fixture renders the original A+ workspace, not the lab-only branch.
   if(file==='/sets-lab.js')continue;
   if(file==='/app.js')break;
-  const script=(await readFile(new URL('../public'+file,import.meta.url),'utf8')).replace(/^export (?=function )/gm,'');
+  const script=(await readFile(new URL('../public'+file,import.meta.url),'utf8')).replace(/^export (?=function )/gm,'').replace("import {currentAccount} from '/auth.js';", 'const currentAccount=()=>({});');
   vm.runInContext(`(()=>{\n${script}\n})();`,context,{filename:file});
  }
  for(const component of ['ShelfieReplica','ShelfieClothing','ShelfieTalents'])assert.ok(context[component],`${component} must load before app.js`);
  assert.match(boot,/await import\(["']\/app\.js["']\)/);
- const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace('await refresh();await navigate();','');
- vm.runInContext(source,context,{filename:'/app.js'});
+
 }
 test('A+策划经参考图归一化和批次提交后保留真实商品约束及本地出图设置',()=>{
  const assetIds=['spec-sheet','front','detail'];
@@ -50,7 +50,7 @@ test('A+ 模块保持独立类型，默认五页、全部十六页且均为详�
  const cleared=galleryFields({kind:'aplus',freeTypes:[]},p,config);assert.equal(cleared.detailCount,0);assert.throws(()=>presetPlan({...p,...cleared},config),/请选择/);
 });
 test('导航包含电商一级入口及两个二级入口，A+工作台展示专用模块',async()=>{
- const nodes={'#app':{className:'',innerHTML:''}};const context=vm.createContext({document:{addEventListener(){},querySelector(q){return nodes[q];}},window:{addEventListener(){}},setInterval(){},setTimeout(){},clearTimeout(){},console,performance,crypto:globalThis.crypto});await loadPageScripts(context);
+ const nodes={'#app':{className:'',innerHTML:''}};const context=await workspaceContext({MutationObserver:class{observe(){}},document:{querySelector(q){return nodes[q];}}},loadPageScripts);
  const p={id:'a',name:'A+测试',kind:'aplus',product:'收纳袋',material:'',brief:'30×20cm',style:'简约',assetIds:[],market:'中国大陆',platform:'淘宝 / 天猫',language:'简体中文',ratio:'1:1',quality:'auto',mode:'demo',cards:[],...galleryFields({kind:'aplus'},{},config)};
  context.fixture={config:{...config,aplusModules},settings:{},assets:[],jobs:[],batches:[],projects:[]};context.project=p;
  vm.runInContext('state=fixture;draft=project;route="aplus";shell()',context);
@@ -60,4 +60,4 @@ test('导航包含电商一级入口及两个二级入口，A+工作台展示专
 
 test('A+补充要求保存并传入策划和最终生成任务',async()=>{const {snapshotBatch}=await import('../lib/gallery.mjs');const fields=galleryFields({kind:'aplus',assetIds:['photo'],aplusSupplement:'禁用红色背景'}, {},config);assert.equal(fields.detailRatio,'1:1');assert.equal(fields.executionMode,'confirm');assert.equal(galleryFields({kind:'aplus'},fields,config).aplusSupplement,'禁用红色背景');assert.equal(galleryFields({kind:'aplus',aplusSupplement:''},fields,config).aplusSupplement,'');const p={...fields,id:'p',product:'袋子',brief:'商品资料',style:'',kind:'aplus',assetIds:['photo'],ratio:'1:1',quality:'auto'};const plan=presetPlan(p,config);assert.match(galleryPrompt(p),/禁用红色背景/);assert.ok(plan.cards.every(c=>c.prompt.includes('禁用红色背景')));assert.ok(snapshotBatch(p,plan.cards,{}).jobs.every(j=>j.prompt.includes('禁用红色背景')));});
 
-test('重置A+出图参数保留商品资料、已有方案与生成记录',async()=>{const source=(await readFile(new URL('../public/app.js',import.meta.url),'utf8')).replace('await refresh();await navigate();','');const c=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){}},setInterval(){},setTimeout(){},clearTimeout(){},performance,crypto:globalThis.crypto});vm.runInContext(source,c);c.fixture={config:{...config,aplusModules}};const p={id:'p',assetIds:['photo'],product:'杯子',brief:'500ml',cards:[{id:'card'}],globalVisualDirection:'已有统一指导',resolution:'4K',detailRatio:'3:4',executionMode:'auto',aplusSupplement:'旧要求'};c.project=p;vm.runInContext('state=fixture;resetAplusParameters(project)',c);assert.deepEqual(p.assetIds,['photo']);assert.equal(p.brief,'500ml');assert.equal(p.cards[0].id,'card');assert.equal(p.globalVisualDirection,'已有统一指导');assert.equal(p.resolution,'1K');assert.equal(p.detailRatio,'1:1');assert.equal(p.executionMode,'confirm');assert.equal(p.aplusSupplement,'');assert.equal(p.freeTypes.length,5);});
+test('重置A+出图参数保留商品资料、已有方案与生成记录',async()=>{const c=await workspaceContext();c.fixture={config:{...config,aplusModules}};const p={id:'p',assetIds:['photo'],product:'杯子',brief:'500ml',cards:[{id:'card'}],globalVisualDirection:'已有统一指导',resolution:'4K',detailRatio:'3:4',executionMode:'auto',aplusSupplement:'旧要求'};c.project=p;vm.runInContext('state=fixture;resetAplusParameters(project)',c);assert.deepEqual(p.assetIds,['photo']);assert.equal(p.brief,'500ml');assert.equal(p.cards[0].id,'card');assert.equal(p.globalVisualDirection,'已有统一指导');assert.equal(p.resolution,'1K');assert.equal(p.detailRatio,'1:1');assert.equal(p.executionMode,'confirm');assert.equal(p.aplusSupplement,'');assert.equal(p.freeTypes.length,5);});

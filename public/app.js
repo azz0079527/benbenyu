@@ -380,7 +380,7 @@ function currentSetsResults(){
  return pager+galleryResults(visible,options)+(pages>1?pager:'');
 }
 function galleryJobBlocks(jobs){const legacy=jobs.filter(j=>!(state.batches||[]).some(b=>b.id===j.batchId));return batchPanels(null,jobs)+(legacy.length?'<div class="results-grid">'+legacy.map(jobCard).join('')+'</div>':'');}
-function refreshGallery(){const el=document.querySelector('[data-gallery-content]');if(el)el.innerHTML=galleryContent();}
+function refreshGallery(){const el=document.querySelector('[data-gallery-content]');if(el){el.innerHTML=galleryContent();const root=document.querySelector("#project-results");if(root)resultPollMarkup.delete(root);}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-gallery-source],[data-gallery-group],[data-gallery-view]');if(!b||!draft)return;if(b.dataset.gallerySource)gallerySource=b.dataset.gallerySource;if(b.dataset.galleryGroup==='project'){if(!(state.projectSpaces||[]).length){openProjectSpaceDialog();return;}galleryGrouping='project';gallerySpaceMenu=true;refreshGalleryToolbar();return;}if(b.dataset.galleryGroup)galleryGrouping=b.dataset.galleryGroup;if(b.dataset.galleryView)galleryView=b.dataset.galleryView;const toolbar=document.querySelector('.gallery-toolbar');if(toolbar)toolbar.outerHTML=galleryToolbar();refreshGallery();});
 document.addEventListener('input',e=>{if(e.target.matches('[data-gallery-search]')){galleryQuery=e.target.value;refreshGallery();}if(e.target.matches('[data-gallery-columns]')){galleryColumns=Number(e.target.value);e.target.nextElementSibling.value=galleryColumns;refreshGallery();}});
 
@@ -582,6 +582,10 @@ async function api(url,method='GET',body,options={}){
   try{
    const headers=body?{'Content-Type':'application/json'}:{};
    if(options.stateView)headers['X-State-View']=options.stateView;
+   if(options.stateView==='workspace'){
+     headers['X-Project-View']='summary';
+     if(options.activeId&&/^[a-zA-Z0-9_-]{1,100}$/.test(options.activeId))headers['X-Active-Project']=options.activeId;
+   }
    if(options.stateRevision){headers['X-State-Revision']=options.stateRevision;headers['X-State-Delta']='1';}
    r=await fetch(url,{method,headers,body:body?JSON.stringify(body):undefined});
    data=await r.json();
@@ -629,7 +633,7 @@ async function refresh({poll=false,navigation=false,workspace=false}={}){
   const requestId=poll?historyRequestId:++historyRequestId;
   const params=historyView?'?'+new URLSearchParams({...historyPages,status:filter}):'';
   const base=cached?.view===view?cached.snapshot:null;
-  const next=await api('/api/state'+params,'GET',undefined,{stateView:view,stateRevision:poll||navigation?base?.revision:undefined});
+  const next=await api('/api/state'+params,'GET',undefined,{stateView:view,activeId:draft?.id||location.hash.split('/')[1],stateRevision:poll||navigation?base?.revision:undefined});
   if(historyView&&(requestId!==historyRequestId||route!=='history'||draft))return false;
   if(!historyView&&route==='history'&&!draft&&!workspace)return false;
   if(next.unchanged||(poll&&previous!==state)||(view==='home'&&(route!=='home'||draft||previous!==state)))return false;
@@ -637,6 +641,7 @@ async function refresh({poll=false,navigation=false,workspace=false}={}){
   const snapshot=next.delta?mergeStateDelta(base,next):next;
   state={...snapshot,assets:snapshot.assets.slice(),config:{...snapshot.config}};
   pollSnapshots.set(state,{view,snapshot});
+  if(!next.delta||next.delta.jobs||next.delta.batches)window.dispatchEvent?.(new Event('shelfie-generation-updated'));
   assetLibraryProjects=state.projects;const labIds=new Set(state.projects.filter(p=>p.kind==='setsLab').map(p=>p.id));state.projects=state.projects.filter(p=>!labIds.has(p.id));state.jobs=state.jobs.filter(j=>!labIds.has(j.projectId));state.batches=state.batches.filter(b=>!labIds.has(b.projectId));state.config.imageModels=(state.config.imageModels||[]).filter(m=>!['gpt-image-2.6','gpt-image-2.5'].includes(m));}
 function asset(id){return state.assets.find(a=>a.id===id);}
 function date(s){return new Date(s).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}
@@ -1054,7 +1059,7 @@ try{
 
 }
 
-function updateMonitor(){if(workspaceSuspended||location.hash.split('/')[0]==='#sets-lab')return;updateAnalysisNotice();for(const kind of ['analyze','visual']){const b=document.querySelector('[data-action="'+(kind==='visual'?'visual-monitor':'analysis-monitor')+'"]');const t=draft?(analysisRuns.get(draft.id+':'+kind)||draft[kind==='visual'?'visualTiming':'analysisTiming']):null;if(b)b.textContent=t?.status==='running'?'耗时 '+seconds(performance.now()-t.clockStart):t?'耗时 '+seconds(t.totalMs??t.durationMs):'耗时监控';}const panel=$('#analysis-monitor-content');if(panel)panel.innerHTML=monitorContent();}
+function updateMonitor(){if(workspaceSuspended||location.hash.split('/')[0]==='#sets-lab')return;updateAnalysisNotice();for(const kind of ['analyze','visual']){const b=document.querySelector('[data-action="'+(kind==='visual'?'visual-monitor':'analysis-monitor')+'"]');const t=draft?(analysisRuns.get(draft.id+':'+kind)||draft[kind==='visual'?'visualTiming':'analysisTiming']):null;if(b){const label=t?.status==='running'?'耗时 '+seconds(performance.now()-t.clockStart):t?'耗时 '+seconds(t.totalMs??t.durationMs):'耗时监控';if(b.textContent!==label)b.textContent=label;}}const panel=$('#analysis-monitor-content');if(panel)panel.innerHTML=monitorContent();}
 setInterval(updateMonitor,200);
 let pickerItems=null,pickerReturnFocus=null;
 let pickerExpandedGroups=new Set();
@@ -1084,15 +1089,16 @@ function taskSizes(ratio){return Object.entries(state.config.sizes).filter(([key
 function taskSelect(c,key,options,value){return `<select data-card="${c.id}" data-key="${key}" aria-label="${{outputKind:'输出角色',quality:'质量',size:'像素尺寸',imgRatio:'比例'}[key]||key}">${options.map(v=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(optionLabel(key,v))}</option>`).join('')}</select>`;}
 function compactBatchImage(j,kind){const a=asset(j.resultId);return `<article class="batch-image-tile"><div class="batch-image-frame">${a?`<button data-action="preview" data-id="${a.id}" aria-label="查看${esc(j.title)}"><img src="${a.url}?thumb" alt="${esc(j.title)}" loading="lazy" decoding="async"></button>`:`<div class="batch-image-pending ${j.status}" role="status">${esc(statusNames[j.status])}${j.error?'<small>'+esc(j.error)+'</small>':''}</div>`}</div><div class="batch-image-actions">${a&&j.mode==='live'&&a.source==='ai'?btn('edit-image-text','编辑文字','text-button',`data-id="${j.id}"`):''}${a?`<a href="${a.url}?download" download class="text-button">下载</a>`:''}${j.status==='failed'?btn('retry-job','重试','text-button',`data-id="${j.id}"`):''}${kind!=='sets'&&kind!=='whitebg'&&!j.whitebg&&j.timing?btn('generation-timing','耗时','text-button',`data-id="${j.id}"`):''}<span title="${esc(j.title)}">${esc(j.title)}</span></div></article>`;}
 const collapsedBatchImages=new Set();
+const batchTimeFormat=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function batchHeading(b){
  const p=(state.projects||[]).find(p=>p.id===b.projectId);
  const ordinal=Number.isSafeInteger(b.batchNumber)&&b.batchNumber>0?b.batchNumber:null;
  const product=b.snapshot?.product||b.snapshot?.name||b.projectName||p?.product||p?.name||'未命名商品';
- const stamp=new Date(b.createdAt);const parts=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(stamp);const values=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+ const stamp=new Date(b.createdAt);const parts=batchTimeFormat.formatToParts(stamp);const values=Object.fromEntries(parts.map(x=>[x.type,x.value]));
  const time=values.year+'/'+values.month+'/'+values.day+' '+values.hour+':'+values.minute;
  return '<div class="batch-heading"><strong class="batch-product-name">'+esc(product)+'</strong><span class="batch-kind">'+esc(names[b.snapshot?.kind||p?.kind]||'电商套图')+'</span><span class="batch-heading-detail">'+(ordinal?'第 '+ordinal+' 批 · ':'')+'<time datetime="'+esc(b.createdAt)+'">'+esc(time)+'</time></span></div>';
 }
-function compactBatchPanels(list,visibleJobs){return list.map(b=>{const p=state.projects.find(p=>p.id===b.projectId);return `<article class="batch-panel compact-batch"><header class="compact-batch-header"><div class="compact-batch-meta">${batchHeading(b)}</div><div class="compact-batch-actions">${btn('restore-batch','查看并再次创作','batch-recreate',`data-id="${b.id}"`)}${btn('batch-add-project','加入项目','outline',`data-id="${b.projectId}"`)}<a class="text-button" href="/api/batches/${b.id}/export">打包下载</a><details class="batch-more"><summary aria-label="更多批次操作">⋯</summary><div class="batch-more-menu">${btn('batch-guidance','查看策划指导','text-button',`data-id="${b.id}"`)}${deleteTaskButton('batches',b.id)}${b.counts.failed?btn('retry-batch','只重试失败项','text-button',`data-id="${b.id}"`):''}</div></details></div></header><div class="compact-batch-images" id="batch-images-${esc(b.id)}" ${collapsedBatchImages.has(b.id)?'hidden':''}>${(visibleJobs||state.jobs).filter(j=>j.batchId===b.id).sort((a,b)=>a.cardIndex-b.cardIndex||a.outputIndex-b.outputIndex).map(job=>compactBatchImage(job,b.snapshot?.kind||p?.kind)).join('')}</div><div class="batch-images-footer"><button data-action="toggle-batch-images" data-id="${esc(b.id)}" aria-controls="batch-images-${esc(b.id)}" aria-expanded="${!collapsedBatchImages.has(b.id)}">${collapsedBatchImages.has(b.id)?'展开图片 ⌄':'收起图片 ⌃'}</button></div></article>`;}).join('');}
+function compactBatchPanels(list,visibleJobs){return list.map(b=>{const p=state.projects.find(p=>p.id===b.projectId);return `<article class="batch-panel compact-batch" data-result-batch="${esc(b.id)}"><header class="compact-batch-header"><div class="compact-batch-meta">${batchHeading(b)}</div><div class="compact-batch-actions">${btn('restore-batch','查看并再次创作','batch-recreate',`data-id="${b.id}"`)}${btn('batch-add-project','加入项目','outline',`data-id="${b.projectId}"`)}<a class="text-button" href="/api/batches/${b.id}/export">打包下载</a><details class="batch-more"><summary aria-label="更多批次操作">⋯</summary><div class="batch-more-menu">${btn('batch-guidance','查看策划指导','text-button',`data-id="${b.id}"`)}${deleteTaskButton('batches',b.id)}${b.counts.failed?btn('retry-batch','只重试失败项','text-button',`data-id="${b.id}"`):''}</div></details></div></header><div class="compact-batch-images" id="batch-images-${esc(b.id)}" ${collapsedBatchImages.has(b.id)?'hidden':''}>${(visibleJobs||state.jobs).filter(j=>j.batchId===b.id).sort((a,b)=>a.cardIndex-b.cardIndex||a.outputIndex-b.outputIndex).map(job=>compactBatchImage(job,b.snapshot?.kind||p?.kind)).join('')}</div><div class="batch-images-footer"><button data-action="toggle-batch-images" data-id="${esc(b.id)}" aria-controls="batch-images-${esc(b.id)}" aria-expanded="${!collapsedBatchImages.has(b.id)}">${collapsedBatchImages.has(b.id)?'展开图片 ⌄':'收起图片 ⌃'}</button></div></article>`;}).join('');}
 function batchPanels(projectId=null,visibleJobs=null,batches=state.batches||[]){const list=batches.filter(b=>(!projectId||b.projectId===projectId)&&(!visibleJobs||visibleJobs.some(j=>j.batchId===b.id)));if(!list.length)return '';if(['aiediting','whitebg','retouch','anyedit','smart','sets','clothing','aplus','replica'].includes(draft?.kind))return compactBatchPanels(draft?.kind==='sets'?[...list].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))):list,visibleJobs);return `<div class="section-title"><h2>生成批次与输入快照</h2><span>历史回填会创建副本</span></div>${list.map(b=>`<article class="batch-panel"><div class="row spread">${batchHeading(b)}<span class="tag">${({queued:'排队中',running:'执行中',succeeded:'全部完成',partial:'部分失败',failed:'失败'})[b.status]}</span></div><p class="muted">${date(b.createdAt)} · ${b.total} 张 · 完成 ${b.counts.succeeded} / 失败 ${b.counts.failed} / 排队 ${b.counts.queued} / 运行 ${b.counts.running}</p><details><summary>查看本批统一视觉指导</summary><p>${esc(b.globalVisualDirection)}</p></details><div class="row">${b.counts.failed?btn('retry-batch','只重试失败项','outline',`data-id="${b.id}"`):''}${btn('restore-batch','回填为新企划','text-button',`data-id="${b.id}"`)}<a class="text-button" href="/api/batches/${b.id}/export">下载本批 ZIP ↓</a><details class="batch-more"><summary aria-label="更多批次操作">⋯</summary><div class="batch-more-menu">${deleteTaskButton('batches',b.id)}</div></details></div><div class="results-grid batch-results">${(visibleJobs||state.jobs).filter(j=>j.batchId===b.id).sort((a,b)=>a.cardIndex-b.cardIndex||a.outputIndex-b.outputIndex).map(jobCard).join('')}</div></article>`).join('')}`;}
 let planDrawerOpen=false,planningPending=false;const planningProjects=new Set();
 function planningProgress(p){
@@ -1452,9 +1458,17 @@ async function leaveWorkspace(){
  if(setsUploadBatch)throw Error('请先重试或移除待添加图片，再切换工作区。');
  clearSetsPreviews();if(preparingServerContent())throw Error('请先确认或取消改用服务器内容，当前输入已保留。');await save();if(draft&&!projectAnalysisRunning(draft.id)&&![...analysisRuns.values()].some(r=>r.projectId===draft.id&&!r.seen)&&['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route))await api('/api/projects/'+draft.id+'/leave','POST',{});draft=null;dirty=false;clearTimeout(saveTimer);}
 function generatedProjects(){const ids=new Set([...state.jobs.map(j=>j.projectId),...(state.batches||[]).map(b=>b.projectId)]);return state.projects.filter(p=>ids.has(p.id));}
+async function editorProject(row){
+ if(!row?.summaryOnly)return row;
+ const result=await api('/api/projects/'+encodeURIComponent(row.id),'GET',undefined,{serverPreview:true});
+ if(result?.id!==row.id||result.kind!==row.kind||result.summaryOnly)throw Error('无法加载完整企划，请重新打开。');
+ const index=state.projects.indexOf(row);
+ if(index!==-1)state.projects[index]=result;
+ return result;
+}
 function recentGeneratedProject(kind){
- const candidates=state.projects.filter(p=>p.kind===kind&&(!p.workspaceClosed||p.cards?.length));
- const activity=p=>[...(p.planningStatus||p.cards?.length?[{status:p.planningStatus==='running'?'running':'succeeded',createdAt:p.planningStartedAt||p.updatedAt||p.createdAt||''}]:[]),...state.jobs.filter(j=>j.projectId===p.id),...(state.batches||[]).filter(b=>b.projectId===p.id)];
+ const candidates=state.projects.filter(p=>p.kind===kind&&(!p.workspaceClosed||p.cards?.length||p.cardCount));
+ const activity=p=>[...(p.planningStatus||p.cards?.length||p.cardCount?[{status:p.planningStatus==='running'?'running':'succeeded',createdAt:p.planningStartedAt||p.updatedAt||p.createdAt||''}]:[]),...state.jobs.filter(j=>j.projectId===p.id),...(state.batches||[]).filter(b=>b.projectId===p.id)];
  const reset=candidates.filter(p=>p.workspaceReset).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')))[0];
  if(reset&&!candidates.some(p=>activity(p).some(j=>String(j.createdAt||'')>String(reset.createdAt||''))))return reset;
  return candidates.filter(p=>activity(p).length&&(!reset||activity(p).some(j=>String(j.createdAt||'')>=String(reset.createdAt||'')))).sort((a,b)=>{
@@ -1467,7 +1481,11 @@ async function refreshCompletedSetsProject(project){
  try{return await api('/api/projects/'+project.id+'/refresh-completed-sets','POST',{});}
  catch(error){console.error('刷新后准备新企划失败，已恢复原企划',error);return project;}
 }
-async function navigate({displayOnly=false,refreshCompleted=false}={}){if(preparingServerContent()){historyReplace('#'+route+'/'+draft.id);toast('请先确认或取消改用服务器内容，当前输入已保留。');return;}const requestedHash=location.hash;if(location.hash.split('/')[0]==='#sets-lab'){if(route==='sets'&&draft?.kind==='sets')sessionStorage.setItem('setsLabReturnRoute','#sets/'+draft.id);return;}briefTab='product';planDrawerOpen=false;customMaterialOpen=false;if(pickerItems)closeTypePicker();const [rawRoute,rawId]=location.hash.slice(1).split('/');const r=rawRoute==='single'?'smart':rawRoute,k=rawRoute==='single'?undefined:rawId;const next=r==='settings'?'home':names[r]?r:'home';if(busy){historyReplace(draft?'#'+route+'/'+draft.id:'#'+route);toast('当前操作进行中，请完成后再切换功能');return;}if(!displayOnly){if(draft&&(next!==route||k!==draft.id))await leaveWorkspace();else await save();}route=next;filter='all';await refresh({navigation:true});if(location.hash!==requestedHash||route!==next)return;if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){const found=k?state.projects.find(p=>p.id===k&&p.kind===route&&(!p.workspaceClosed||p.cards?.length)):analysisReturnProject(route)||recentGeneratedProject(route)||(route==='replica'?state.projects.find(p=>p.kind==='replica'):null);if(!found){if(displayOnly){const existing=state.projects.find(p=>p.kind===route);if(existing){draft=structuredClone(existing);dirty=false;historyReplace('#'+route+'/'+draft.id);render();}else{draft=null;route='home';render();}return;}await newProject(route);return;}draft=structuredClone(refreshCompleted&&found.kind==='sets'?await refreshCompletedSetsProject(found):found);if(draft.id!==found.id)await refresh();for(const r of analysisRuns.values())if(r.projectId===draft.id&&r.status!=='running')r.seen=true;dirty=false;planningPending=draft.planningStatus==='running'||planningProjects.has(draft.id);planDrawerOpen=false;if(draft.kind==='aplus')aplusResultTab='results';historyReplace('#'+route+'/'+draft.id);}else draft=null;render();}
+async function navigate({displayOnly=false,refreshCompleted=false}={}){if(preparingServerContent()){historyReplace('#'+route+'/'+draft.id);toast('请先确认或取消改用服务器内容，当前输入已保留。');return;}const requestedHash=location.hash;if(location.hash.split('/')[0]==='#sets-lab'){if(route==='sets'&&draft?.kind==='sets')sessionStorage.setItem('setsLabReturnRoute','#sets/'+draft.id);return;}briefTab='product';planDrawerOpen=false;customMaterialOpen=false;if(pickerItems)closeTypePicker();const [rawRoute,rawId]=location.hash.slice(1).split('/');const r=rawRoute==='single'?'smart':rawRoute,k=rawRoute==='single'?undefined:rawId;const next=r==='settings'?'home':names[r]?r:'home';if(busy){historyReplace(draft?'#'+route+'/'+draft.id:'#'+route);toast('当前操作进行中，请完成后再切换功能');return;}if(!displayOnly){if(draft&&(next!==route||k!==draft.id))await leaveWorkspace();else await save();}route=next;filter='all';await refresh({navigation:true});if(location.hash!==requestedHash||route!==next)return;if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){const found=k?state.projects.find(p=>p.id===k&&p.kind===route&&(!p.workspaceClosed||p.cards?.length||p.cardCount)):analysisReturnProject(route)||recentGeneratedProject(route)||(route==='replica'?state.projects.find(p=>p.kind==='replica'):null);if(!found){if(displayOnly){const existing=state.projects.find(p=>p.kind===route);if(existing){const detail=await editorProject(existing);if(location.hash!==requestedHash||route!==next)return;draft=structuredClone(detail);dirty=false;historyReplace('#'+route+'/'+draft.id);render();}else{draft=null;route='home';render();}return;}await newProject(route);return;}const detail=await editorProject(found);
+ if(location.hash!==requestedHash||route!==next)return;
+ const opened=refreshCompleted&&detail.kind==='sets'?await refreshCompletedSetsProject(detail):detail;
+ if(location.hash!==requestedHash||route!==next)return;
+ draft=structuredClone(opened);if(draft.id!==found.id)await refresh();for(const r of analysisRuns.values())if(r.projectId===draft.id&&r.status!=='running')r.seen=true;dirty=false;planningPending=draft.planningStatus==='running'||planningProjects.has(draft.id);planDrawerOpen=false;if(draft.kind==='aplus')aplusResultTab='results';historyReplace('#'+route+'/'+draft.id);}else draft=null;render();}
 
 async function withBusy(fn){
   if(busy)return;
@@ -1758,7 +1776,7 @@ async function requestPlanning(project){
  return result;
 }
 function reconcilePlanningPoll(project,ticket,editAtStart,unsavedAtStart,latest){
- if(draft!==project||!acceptsDraftReply(ticket)||!latest||latest.planningStatus==='running')return false;
+ if(draft!==project||!acceptsDraftReply(ticket)||!latest||latest.summaryOnly||latest.planningStatus==='running')return false;
  const request=planningRequests.get(project);
  // The POST owns completion while it is in flight, even if GET sees it first.
  if(request?.phase==='running')return false;
@@ -1777,7 +1795,7 @@ async function generate(cardIds){
  if(draft?.kind==='sets'&&draft.multiSku&&draft.cards.some(c=>c.selected&&(!cardIds||cardIds.includes(c.id))&&(c.skuNeedsRewrite||/【当前展示 SKU】/.test(c.prompt||''))))throw new Error('展示 SKU 已更改，请先点击“更新该图方案”，确认新构图后再生成。');
  if(generationFeedback(cardIds?.length===1?cardIds[0]:null)?.disabled){toast('生成任务正在处理中，请等待完成');return;}
  generationSubmitting=draft.id;updateGenerationFeedback();
- try{prepareModelAction('generate');await save();if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();const submission=cardIds?{cardIds}:{};if(draft.kind==='sets')submission.updatedAt=draft.updatedAt;await api(`/api/projects/${draft.id}/generate`,'POST',submission);if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();await refresh();if(draft===generatingDraft&&acceptsDraftReply(replyTicket)&&draft.kind==='sets'&&!dirty&&!hasSaveConflict(generatingDraft)){draft=structuredClone(state.projects.find(p=>p.id===draft.id)||draft);}if(draft.kind==='sets')setsPage=1;if(draft.kind==='aplus')aplusResultTab='results';render();toast('任务已加入本机队列，可以继续编辑或离开此页');}
+ try{prepareModelAction('generate');await save();if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();const submission=cardIds?{cardIds}:{};if(draft.kind==='sets')submission.updatedAt=draft.updatedAt;await api(`/api/projects/${draft.id}/generate`,'POST',submission);if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();await refresh();if(draft===generatingDraft&&acceptsDraftReply(replyTicket)&&draft.kind==='sets'&&!dirty&&!hasSaveConflict(generatingDraft)){const saved=state.projects.find(p=>p.id===draft.id);if(saved&&!saved.summaryOnly)draft=structuredClone(saved);}if(draft.kind==='sets')setsPage=1;if(draft.kind==='aplus')aplusResultTab='results';render();toast('任务已加入本机队列，可以继续编辑或离开此页');}
  finally{generationSubmitting=null;updateGenerationFeedback();}
 }
 document.addEventListener('input',e=>{const el=e.target;if(!draft)return;if(el.dataset.skuField){const sku=draft.skus.find(s=>s.id===el.dataset.sku);if(sku){sku[el.dataset.skuField]=el.value;markDirty();}}});
@@ -1858,7 +1876,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   else if(a==='dismiss-analysis'){const r=analysisRuns.get(b.dataset.key);if(r)r.seen=true;updateAnalysisNotice();}
   else if(a==='generate')await withBusy(()=>generate());
   else if(a==='generate-one'){const card=draft.cards.find(c=>c.id===b.dataset.id);card.selected=true;markDirty();await withBusy(()=>generate([b.dataset.id]));}
-  else if(a==='retry-job'){const j=state.jobs.find(x=>x.id===b.dataset.id);if(j.status==='failed'){b.disabled=true;try{await save();await api('/api/jobs/'+j.id+'/retry','POST',{});await refresh();render();toast('已在原位置重新排队');}finally{b.disabled=false;}return;}if(j.textEdit){b.disabled=true;try{await api('/api/jobs/'+j.textEdit.sourceJobId+'/edit-text','POST',j.textEdit);await refresh();render();toast('文字修改已重新加入队列');}finally{b.disabled=false;}return;}await save();if(state.history)await refresh({workspace:true});const original=state.projects.find(p=>p.id===j.projectId);
+  else if(a==='retry-job'){const j=state.jobs.find(x=>x.id===b.dataset.id);if(j.status==='failed'){b.disabled=true;try{await save();await api('/api/jobs/'+j.id+'/retry','POST',{});await refresh();render();toast('已在原位置重新排队');}finally{b.disabled=false;}return;}if(j.textEdit){b.disabled=true;try{await api('/api/jobs/'+j.textEdit.sourceJobId+'/edit-text','POST',j.textEdit);await refresh();render();toast('文字修改已重新加入队列');}finally{b.disabled=false;}return;}await save();if(state.history)await refresh({workspace:true});const original=await editorProject(state.projects.find(p=>p.id===j.projectId));
     if(!original?.cards?.some(c=>c.id===j.cardId))throw new Error('原卡片已被重新策划替换，请从当前方案重新生成。');
     draft=structuredClone(original);route=draft.kind;historyReplace('#'+route+'/'+draft.id);const c=draft.cards.find(c=>c.id===j.cardId);c.selected=true;markDirty();await withBusy(()=>generate([c.id]));}
   else if(a==='copy-task'){if(draft.cards.length>=25)throw new Error('最多 25 个任务');const c=structuredClone(draft.cards.find(c=>c.id===b.dataset.id));c.id=crypto.randomUUID();c.title+=' · 副本';c.directionInstanceId=crypto.randomUUID();if(draft.kind==='sets')Object.assign(c,{copyLocked:false,imageConfirmed:false,imageConfirmedAt:'',confirmedJobId:''});draft.cards.push(c);markDirty();render();}
@@ -1866,7 +1884,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   else if(a==='retry-batch'){await save();await api('/api/batches/'+b.dataset.id+'/retry','POST',{});await refresh();render();toast('仅失败项已重新排队，使用原批次快照');}
   else if(a==='toggle-batch-images'){const id=b.dataset.id,collapsed=!collapsedBatchImages.has(id);if(collapsed)collapsedBatchImages.add(id);else collapsedBatchImages.delete(id);const images=document.getElementById(b.getAttribute('aria-controls'));if(images)images.hidden=collapsed;b.setAttribute('aria-expanded',String(!collapsed));b.textContent=collapsed?'展开图片 ⌄':'收起图片 ⌃';if(collapsed)b.closest('.compact-batch')?.scrollIntoView({block:'nearest'});}
   else if(a==='batch-guidance'){const batch=state.batches.find(v=>v.id===b.dataset.id);if(batch)modal('<h2>本批策划指导</h2><p style="white-space:pre-wrap;line-height:1.8">'+esc(batch.globalVisualDirection||'暂无策划指导')+'</p>');}
-  else if(a==='batch-add-project'){await save();const p=state.projects.find(p=>p.id===b.dataset.id);if(p){if(draft?.id!==p.id){await leaveWorkspace();draft=structuredClone(p);route=p.kind;dirty=false;historyReplace('#'+route+'/'+p.id);render();}openProjectSpaceDialog();}}
+  else if(a==='batch-add-project'){await save();const p=await editorProject(state.projects.find(p=>p.id===b.dataset.id));if(p){if(draft?.id!==p.id){await leaveWorkspace();draft=structuredClone(p);route=p.kind;dirty=false;historyReplace('#'+route+'/'+p.id);render();}openProjectSpaceDialog();}}
   else if(a==='restore-batch'){await leaveWorkspace();const p=await api('/api/batches/'+b.dataset.id+'/restore','POST',{});if(p.kind==='sets'){p.restoredBatchId=b.dataset.id;try{sessionStorage.setItem('shelfie-restored-batch:'+p.id,b.dataset.id);}catch{}}await refresh({workspace:true});draft=p;route=p.kind;dirty=false;historyReplace('#'+p.kind+'/'+p.id);render();toast('已从历史快照创建新企划');}
   else if(a==='export'){
 await save();location.href=`/api/projects/${draft.id}/export`;}
@@ -1967,9 +1985,46 @@ globalThis.ShelfieReplica?.bind(clothingContext());
 if(location.hash.split('/')[0]==='#sets-lab')await refresh();if(!globalThis.ShelfieWorkspaceSwitching)await navigate({refreshCompleted:true});
 let statePollPending=false;
 const resultPollMarkup=new WeakMap();
+// Polling can update a single image while the user is reading another batch.
+// Parse off-document so unchanged thumbnails never leave the live tree.
+function syncResultChildren(parent,next){
+ let current=parent.firstChild;
+ for(const incoming of Array.from(next.childNodes)){
+  if(!current){parent.append(incoming);continue;}
+  const following=current.nextSibling;
+  if(!current.isEqualNode(incoming)){
+   if(current.nodeType!==1||current.nodeName!==incoming.nodeName||
+      current.className!==incoming.className||current.dataset.resultBatch!==incoming.dataset.resultBatch||
+      current.matches('.batch-image-tile,.result-card')){
+    current.replaceWith(incoming);
+   }else{
+    // The open state belongs to the user, not the server's batch snapshot.
+    const keepOpen=current.tagName==='DETAILS'&&current.open;
+    for(const name of current.getAttributeNames()){
+     if(!incoming.hasAttribute(name)&&!(keepOpen&&name==='open'))current.removeAttribute(name);
+    }
+    for(const {name,value} of incoming.attributes){
+     if(current.getAttribute(name)!==value)current.setAttribute(name,value);
+    }
+    syncResultChildren(current,incoming);
+   }
+  }
+  current=following;
+ }
+ while(current){const following=current.nextSibling;current.remove();current=following;}
+}
+function updatePolledResults(el,markup){
+ if(resultPollMarkup.get(el)===markup)return;
+ if((draft?.kind==='sets'||draft?.kind==='aplus')&&el.firstElementChild){
+  const template=document.createElement('template');
+  template.innerHTML=markup;
+  syncResultChildren(el,template.content);
+ }else el.innerHTML=markup;
+ resultPollMarkup.set(el,markup);
+}
 setInterval(async()=>{if(workspaceSuspended||preparingServerContent()||location.hash.split('/')[0]==='#sets-lab'||statePollPending||document.hidden)return;const pollDraft=draft,pollTicket=currentDraftTicket(),pollEditVersion=planningEditVersion(pollDraft),pollUnsaved=unconfirmedPlanningInput(pollDraft);statePollPending=true;try{const hadPlanning=draft?.planningStatus==='running';const active=hadPlanning||state.history?.active||state.projects.some(p=>p.planningStatus==='running')||[...state.jobs,...(state.talentJobs||[])].some(j=>['queued','running'].includes(j.status)||j.visualReview?.status==='running');if(!active)return;
   if(await refresh({poll:true})===false||!acceptsDraftReply(pollTicket))return;
-  if(hadPlanning)reconcilePlanningPoll(pollDraft,pollTicket,pollEditVersion,pollUnsaved,state.projects.find(p=>p.id===pollDraft.id));globalThis.ShelfieTalents?.refresh(clothingContext());if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){if(route==='aiediting')globalThis.ShelfieEditing.refresh();if(route==='whitebg')globalThis.ShelfieWhitebg.refresh();if(route==='retouch')globalThis.ShelfieRetouch.refresh();if(route==='anyedit')globalThis.ShelfieAnyedit.refresh();if(route==='smart')globalThis.ShelfieSmart.refresh();if(route==='replica')globalThis.ShelfieReplica.refresh();if(route==='clothing')refreshGallery();const el=$('#project-results');if(el&&(draft?.kind!=='aplus'||aplusResultTab==='results')){const markup=projectResultsView();if(resultPollMarkup.get(el)!==markup){el.innerHTML=markup;resultPollMarkup.set(el,markup);}}updateGenerationFeedback();}else if(['history','home','assets','my'].includes(route)&&!(route==='my'&&location.hash.split('/')[1]==='profile'))render();}catch{}finally{statePollPending=false;}},1500);
+  if(hadPlanning)reconcilePlanningPoll(pollDraft,pollTicket,pollEditVersion,pollUnsaved,state.projects.find(p=>p.id===pollDraft.id));globalThis.ShelfieTalents?.refresh(clothingContext());if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){if(route==='aiediting')globalThis.ShelfieEditing.refresh();if(route==='whitebg')globalThis.ShelfieWhitebg.refresh();if(route==='retouch')globalThis.ShelfieRetouch.refresh();if(route==='anyedit')globalThis.ShelfieAnyedit.refresh();if(route==='smart')globalThis.ShelfieSmart.refresh();if(route==='replica')globalThis.ShelfieReplica.refresh();if(route==='clothing')refreshGallery();const el=$('#project-results');if(el&&(draft?.kind!=='aplus'||aplusResultTab==='results')){updatePolledResults(el,projectResultsView());}updateGenerationFeedback();}else if(['history','home','assets','my'].includes(route)&&!(route==='my'&&location.hash.split('/')[1]==='profile'))render();}catch{}finally{statePollPending=false;}},1500);
 
 
 
