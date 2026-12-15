@@ -11,7 +11,7 @@ export async function workspaceContext(overrides={},beforeApp){
   .replace(/^export (?=(?:async )?function )/gm,'')
   .replace(/^(if\(location\.hash.*await navigate\(.*)$/m,'async function startWorkspace(){ $1 }');
  const context=vm.createContext({
-  matchMedia:()=>({matches:false,addEventListener(){}}),directions,console,performance,structuredClone,crypto:globalThis.crypto,
+  matchMedia:()=>({matches:false,addEventListener(){}}),directions,URLSearchParams,console,performance,structuredClone,crypto:globalThis.crypto,
   location:{hash:'#home'},window:{addEventListener(){}},
 
   setInterval(){},clearTimeout(){},setTimeout(){},...overrides,

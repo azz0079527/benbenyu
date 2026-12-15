@@ -38,9 +38,10 @@ import {commerceAnalysisPrompt,normalizeCommerceAnalysis} from './lib/commerce-r
 import {visualReviewPrompt,normalizeVisualReview,productReferenceJob} from './lib/visual-review.mjs';
 import http from 'node:http';
 import {historyRequest,historyState} from './lib/history-page.mjs';
-import {workspaceRow,projectSummary} from './lib/workspace-view.mjs';
-import {listThumbnail} from './lib/list-thumbnail.mjs';
-import {sendStateResponse} from './lib/state-response.mjs';
+import {setsRequest,setsRows} from './lib/sets-page.mjs';
+import {workspaceRow} from './lib/workspace-view.mjs';
+import {createThumbnailCache} from './lib/list-thumbnail.mjs';
+import {acceptsGzip,sendStateResponse} from './lib/state-response.mjs';
 import {createGenerationTiming} from './lib/generation-timing.mjs';
 import {createImageQueue,imageConcurrency} from './lib/image-queue.mjs';
 import { createAuth } from './lib/auth.mjs';
@@ -76,11 +77,12 @@ const ROOT=path.dirname(fileURLToPath(import.meta.url));
 const pageVersion=await createPageVersion(path.join(ROOT,'public'));
 const DATA=process.env.STUDIO_DATA_DIR?path.resolve(process.env.STUDIO_DATA_DIR):path.join(ROOT,'data');
 await mkdir(path.join(DATA,'files'),{recursive:true});
+const thumbnails=createThumbnailCache(DATA);
 const requestContext=new AsyncLocalStorage();
 const management=createManagement(openStore(DATA),requestContext,({includeHistory=true}={})=>{const c=cfg(),images=c.modelEntries?c.modelEntries.filter(m=>m.type==='image'&&m.enabled).map(m=>m.model):[...new Set([...(config.imageModels||[]),c.imageModel,...(includeHistory?store.list('jobs').map(j=>j.model):[])].filter(Boolean))],texts=c.modelEntries?c.modelEntries.filter(m=>m.type==='text'&&m.enabled).map(m=>m.model):[c.textModel].filter(Boolean);return {sizes:config.sizes,imageModel:c.imageModel,imageModels:images,textModels:texts,models:[...images,...texts],modelsManaged:!!c.modelEntries,tool:toolForPath(requestContext.getStore()?.req?.path),path:requestContext.getStore()?.req?.path||null,projectId:requestContext.getStore()?.req?.path?.match(/^\/api\/projects\/([^/]+)/)?.[1]||null};});
 const store=ownedStore(management.store,requestContext);
 migrateOwnership(management.store);
-const stateBases=new Map();
+const stateBases=new Map(),setsBases=new Map();
 function workspaceInfo(req){return {config:availableConfig(),talentOptions,talentJobs:store.list('talentJobs'),projectSpaces:store.list('projectSpaces').filter(s=>!s.deleted),settings:{...(req.actor.role==='admin'?publicSettings(cfg()):{...publicSettings(cfg()),baseUrl:'',imageBaseUrl:''}),visualTextReady:publicSettings(cfg('visual')).textReady}};}
 function stateToken(actor,version,view){
   return createHash('sha256').update(JSON.stringify([actor.id,actor.role,version,view])).digest('base64url');
@@ -460,7 +462,38 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       const view=compact?'compact':['home','workspace'].includes(requested)?requested:'full';
       const activeId=req.headers['x-active-project'];
       // A changed project in a delta always includes its complete editor data.
-      const projectRow=p=>compact&&p.id!==activeId?projectSummary(p):workspaceRow(view,'projects',p);
+      const projectsForView=()=>{
+        const rows=compact?store.projectSummaries():store.list('projects');
+        return rows.map(p=>compact&&p.id===activeId?store.get('projects',p.id):workspaceRow(view,'projects',p)).filter(Boolean)
+          .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+      };
+      if(compact&&url.searchParams.has('setsPage')){
+        const request=setsRequest(url.searchParams),version=store.stateVersion();
+        const revision=stateToken(req.actor,version,['sets',request]);
+        const prior=req.headers['x-state-revision'];
+        if(prior===revision)return await sendStateResponse(req,res,{unchanged:true});
+        const base=setsBases.get(prior);
+        const selection=store.setsPage(request);
+        const membership=createHash('sha256').update(JSON.stringify([selection.jobs,selection.batches])).digest('hex');
+        setsBases.set(revision,{request,version,membership});
+        if(setsBases.size>512)setsBases.delete(setsBases.keys().next().value);
+        const result={revision,setsPage:selection.setsPage};
+        if(req.headers['x-state-delta']==='1'&&base&&stateToken(req.actor,base.version,['sets',base.request])===prior){
+          const changes=base.version===version?[]:store.stateChanges(base.version,version);
+          if(changes){
+            // Replace a moved page as a unit. For progress updates only send changed visible rows.
+            const same=membership===base.membership;
+            const visible={jobs:new Set(selection.jobs),batches:new Set(selection.batches)};
+            const delta=stateDelta(changes.filter(w=>!visible[w.kind]||(same&&visible[w.kind].has(w.id))),view);
+            if(delta.jobs)delta.jobs.rows=delta.jobs.rows.map(j=>workspaceRow('home','jobs',j));
+            if(delta.batches)delta.batches.rows=delta.batches.rows.filter(b=>visible.batches.has(b.id));
+            return await sendStateResponse(req,res,{...result,delta,...(same?{}:setsRows(store,selection))});
+          }
+        }
+        return await sendStateResponse(req,res,{...result,...workspaceInfo(req),...setsRows(store,selection),
+          assets:store.list('assets').filter(a=>!a.deleted).map(assetView),
+          projects:projectsForView()});
+      }
       const version=store.stateVersion(),revision=stateToken(req.actor,version,view);
       const prior=req.headers['x-state-revision'],base=stateBases.get(prior);
       stateBases.set(revision,version);
@@ -473,8 +506,11 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         if(changes)return await sendStateResponse(req,res,{revision,delta:stateDelta(changes,view)});
       }
       // Group once instead of scanning the entire job list for each batch.
-      const jobs=store.list('jobs').map(j=>workspaceRow(view,'jobs',j)),grouped=Map.groupBy(jobs,j=>j.batchId);
-      return await sendStateResponse(req,res,{revision,...workspaceInfo(req),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects:store.list('projects').map(projectRow).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)),jobs,batches:store.list('batches').map(b=>workspaceRow(view,'batches',batchSummary(b,grouped.get(b.id)||[])))});
+      const home=view==='home'?store.homeRows():null;
+      const jobs=home?.jobs??store.list('jobs').map(j=>workspaceRow(view,'jobs',j));
+      const grouped=Map.groupBy(jobs,j=>j.batchId);
+      const projects=home?home.projects.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)):projectsForView();
+      return await sendStateResponse(req,res,{revision,...workspaceInfo(req),assets:store.list('assets').filter(a=>!a.deleted).map(assetView),projects,jobs,batches:(home?.batches??store.list('batches')).map(b=>workspaceRow(view,'batches',batchSummary(b,grouped.get(b.id)||[])))});
     }
 
     if(req.method==='POST'&&p==='/api/talent-jobs'){
@@ -495,7 +531,9 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     }
     if(req.method==='PATCH'&&p.startsWith('/api/assets/')){
       const a=find('assets',p.split('/')[3]),b=await body(req);if(b.name!==undefined)a.name=text(b.name,150)||a.name;if(b.deleted===true&&a.id!=='sample-product')a.deleted=true;
-      return json(res,200,assetView(store.put('assets',a)));
+      const saved=store.put('assets',a);
+      if(saved.deleted)thumbnails.remove(saved);
+      return json(res,200,assetView(saved));
     }
     if(req.method==='POST'&&p==='/api/projects'){const next=validateDraft(await body(req));await checkSetsProductImages(next,null,req);return json(res,201,store.put('projects',next));}
     const spaceMatch=p.match(/^\/api\/project-spaces\/([^/]+)$/);
@@ -792,7 +830,9 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         return json(res,200,store.put('projects',{...project,cards,updatedAt:now()}));
       }
       if(req.method==='POST'&&action==='refresh-completed-sets'){
-        if(!completedSetsWorkspace(project,store.list('jobs'),store.list('batches')))return json(res,200,project);
+        if(!project.cards?.length)return json(res,200,project);
+        const {jobs,batches}=store.completionInputs(project.id);
+        if(!completedSetsWorkspace(project,jobs,batches))return json(res,200,project);
         const existing=store.list('projects').find(p=>p.completedSetsSourceId===project.id);
         if(existing)return json(res,200,existing);
         const next={...validateDraft(nextSetsWorkspaceInput(project)),completedSetsSourceId:project.id};
@@ -1005,7 +1045,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       json(res,202,{batchId:queued.batch.id,jobs:queued.jobs});void work();return;
     }
     const deleteMatch=p.match(/^\/api\/(batches|jobs)\/([^/]+)$/);
-    if(req.method==='DELETE'&&deleteMatch)return json(res,200,deleteTask(store,deleteMatch[1],deleteMatch[2]));
+    if(req.method==='DELETE'&&deleteMatch)return json(res,200,deleteTask(store,deleteMatch[1],deleteMatch[2],thumbnails.remove));
     const bm=p.match(/^\/api\/batches\/([^/]+)\/(retry|restore|export)$/);
     if(bm){const batch=find('batches',bm[1]);const action=bm[2];
       if(req.method==='POST'&&action==='retry'){
@@ -1108,7 +1148,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     if(req.method==='GET'&&p.startsWith('/files/')){
       const a=find('assets',p.split('/')[2]);if(a.deleted)fail(404,'图片已删除。');
       if(url.searchParams.has('thumb')&&!url.searchParams.has('download')&&/^image\/(png|jpeg|webp)$/.test(a.mime)){
-        const preview=await listThumbnail(a).catch(()=>null);
+        const preview=await thumbnails.load(a).catch(()=>null);
         if(preview){
           res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private, max-age=3600','Content-Length':preview.length});
           res.end(preview);return;
@@ -1121,11 +1161,16 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     }
     if(req.method==='GET'&&['/','/index.html',ADMIN_ENTRY,ADMIN_ENTRY+'/','/admin.js','/provider-admin.js','/admin.css','/costs.js','/memberships-admin.js','/shop.js','/plan-cost.js','/plan-cost.css','/management.js','/management.css','/auth.js','/auth.css','/auth-product.svg','/app.js','/visual-directions.js','/sets-lab.js','/sets-lab.css','/boot.js','/page-update.js','/page-update.css','/smart.js','/smart.css','/retouch.js','/retouch.css','/whitebg.js','/whitebg.css','/anyedit.js','/anyedit.css','/aiediting.js','/aiediting.css','/talent.js','/talent.css','/clothing.js','/clothing.css','/replica.js','/replica.css','/style.css','/brand-icon.svg'].includes(p)){
       const file=(req.adminSite&&p==='/'||[ADMIN_ENTRY,ADMIN_ENTRY+'/'].includes(p))?'/admin.html':p==='/'?'/index.html':p;
-      const filename=path.join(ROOT,'public',file);
       const extension=path.extname(file);
-      let content=await readFile(filename);
+      const asset=pageVersion.asset(file.slice(1),url.searchParams.get('rev'));
+      if(!asset)fail(404,'页面或接口不存在。');
+      let {content}=asset;
       if(extension==='.html')content=content.toString('utf8').replace('__SHELFIE_PAGE_VERSION__',pageVersion.current()).replace(/<html\b/,'<html'+(req.userSite?' data-shelfie-user-site':'')+(req.adminSite?' data-shelfie-admin-site':''));
-      res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type',MIME[extension]);res.end(content);return;
+      if(asset.gzip){
+        res.setHeader('Vary','Accept-Encoding');
+        if(acceptsGzip(req)){res.setHeader('Content-Encoding','gzip');content=asset.gzip;}
+      }
+      res.setHeader('Cache-Control',asset.cacheControl);res.setHeader('Content-Type',MIME[extension]);res.end(content);return;
     }
     fail(404,'页面或接口不存在。');
   }catch(e){if(e.status===429&&e.retryAfter&&!res.headersSent)res.setHeader('Retry-After',String(e.retryAfter));requestSucceeded=false;for(const reservationId of requestContext.getStore()?.textReservations||[])management.recordFailure(reservationId,e);if(planningProjectId){const p=store.get('projects',planningProjectId);if(p?.planningStatus==='running')store.put('projects',{...p,workspaceClosed:false,planningStatus:'failed',planningError:text(e.message,800)});}if(!res.headersSent)json(res,e.status||500,{
@@ -1140,4 +1185,4 @@ const listenHost=process.env.STUDIO_LISTEN_HOST?.trim()||'127.0.0.1';
 const displayHost=listenHost.includes(':')?`[${listenHost}]`:listenHost;
 server.listen(port,listenHost,()=>{console.log(`Shelfie http://${displayHost}:${server.address().port} | 本地存储 ${DATA} | 外部模型请求 ${cfg().allowed?'已启用':'已关闭'}`);process.parentPort?.postMessage({type:'ready',port:server.address().port});});
 server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`端口 ${port} 已占用，请更改 PORT。`:e.message);process.exitCode=1;});
-server.once('close',()=>pageVersion.close());
+server.once('close',()=>{pageVersion.close();thumbnails.close();});

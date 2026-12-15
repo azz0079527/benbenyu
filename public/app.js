@@ -190,13 +190,13 @@ function discovery(ctx){
  const assets=new Map((ctx.assets||[]).filter(a=>!a.deleted&&a.mime?.startsWith('image/')).map(a=>[a.id,a]));
  const projects=new Map((ctx.projects||[]).map(p=>[p.id,p]));
  const jobs=(ctx.jobs||[]).filter(j=>j.status==='succeeded'&&j.mode!=='demo'&&assets.has(j.resultId));
- const image=(a,alt,cls='')=>a?'<img class="'+cls+'" src="'+escape(a.url)+'?thumb" alt="'+escape(alt)+'" loading="lazy" decoding="async">':'';
+ const image=(a,alt,loading='lazy')=>a?'<img class="" src="'+escape(a.url)+'?thumb" alt="'+escape(alt)+'" loading="'+loading+'" decoding="async">':'';
  const heading=(id,title,note,link)=>'<div class="home-section-heading"><p id="'+id+'">'+note+'</p>'+link+'</div>';
  const link=(href,text)=>'<a class="home-section-link" href="#'+href+'">'+text+' '+icon('arrow')+'</a>';
  const types=['poster','scene','benefit','specs'].map(id=>ctx.config.outputTypes.find(t=>t.id===id)).filter(Boolean);
  const cards=types.map(t=>{
   const job=jobs.find(j=>j.task?.typeId===t.id),source=job?.assetIds?.map(id=>assets.get(id)).find(Boolean),result=assets.get(job?.resultId);
-  return '<button class="home-feature-card" data-home-preset="'+escape(t.id)+'"><div class="home-comparison">'+(result?'<div class="home-before">'+image(source,'商品原图')+'<span>原图</span></div><span class="home-comparison-arrow">→</span><div class="home-after">'+image(result,t.name+'作品')+'<span>生成效果</span></div>':'<div class="home-feature-empty">'+icon('image')+'<strong>'+escape(t.name)+'</strong><span>上传商品，开启创作</span></div>')+'</div><div class="home-feature-body"><strong>'+escape(t.name)+'</strong><span>使用此方向 '+icon('arrow')+'</span></div></button>';
+  return '<button class="home-feature-card" data-home-preset="'+escape(t.id)+'"><div class="home-comparison">'+(result?'<div class="home-before">'+image(source,'商品原图','eager')+'<span>原图</span></div><span class="home-comparison-arrow">→</span><div class="home-after">'+image(result,t.name+'作品','eager')+'<span>生成效果</span></div>':'<div class="home-feature-empty">'+icon('image')+'<strong>'+escape(t.name)+'</strong><span>上传商品，开启创作</span></div>')+'</div><div class="home-feature-body"><strong>'+escape(t.name)+'</strong><span>使用此方向 '+icon('arrow')+'</span></div></button>';
  }).join('');
  const jobsById=new Map(jobs.map(j=>[j.id,j]));
  const batches=(ctx.batches||[]).map(b=>{const results=(b.jobIds||[]).map(id=>jobsById.get(id)).filter(Boolean);return {b,results,kind:b.snapshot?.kind||projects.get(b.projectId)?.kind||'sets'};}).filter(x=>x.results.length>=2);
@@ -335,6 +335,30 @@ function galleryResults(jobs,{projectId,query=galleryQuery}={}){
 }
 const setsPageSize=15;
 let setsPage=1,setsPageScope='';
+let setsRequestSerial=0,setsLoading='';
+function setsQuery(){
+ const space=galleryGrouping==='project'?selectedGallerySpace()?.id||'':'';
+ const examples=gallerySource==='examples';
+ const scope=JSON.stringify([draft?.id,space,examples]);
+ if(scope!==setsPageScope){setsPage=1;setsPageScope=scope;}
+ return new URLSearchParams({setsPage:examples?1:setsPage,setsSpace:space,setsExamples:examples?'1':'0'}).toString();
+}
+async function loadSetsPage(query){
+ if(setsLoading===query)return;
+ const serial=++setsRequestSerial,project=draft;
+ setsLoading=query;
+ try{
+  if(await refresh({gallery:true})===false)return;
+  if(serial!==setsRequestSerial||project!==draft||route!=='sets')return;
+  refreshGallery();
+  updateGenerationFeedback();
+ }catch(error){
+  if(serial!==setsRequestSerial||project!==draft||route!=='sets'||query!==setsQuery())return;
+  const el=document.querySelector('[data-gallery-content]');
+  if(el)el.innerHTML='<div class="studio-empty"><p>作品加载失败</p><button data-sets-page="'+setsPage+'">重试</button></div>';
+  toast(error.message);
+ }finally{if(serial===setsRequestSerial)setsLoading='';}
+}
 function setsPager(count,pages){
  const start=Math.max(1,Math.min(setsPage-2,pages-4));
  const button=(page,label)=>'<button type="button" data-sets-page="'+page+'"'+(page===setsPage?' aria-current="page"':page<1||page>pages?' disabled':'')+'>'+label+'</button>';
@@ -357,12 +381,25 @@ function currentSetsJobs(){
   .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
 }
 function currentSetsResults(){
+ const page=state.setsPage;
+ if(page){
+  const query=setsQuery();
+  if(page.page!==setsPage||page.examples!==(gallerySource==='examples')||page.space!==(galleryGrouping==='project'?selectedGallerySpace()?.id||'':'')){
+   // A render can be caused by a filter change, project switch or manual pagination.
+   void loadSetsPage(query);
+   return '<div class="studio-empty" role="status">正在加载作品…</div>';
+  }
+ }
  const jobs=galleryJobs();
  if(!jobs.length&&gallerySource==='results'&&galleryGrouping==='function'){
   return '<div class="sets-current-empty" role="status"><p>生成后的套图将显示在这里</p></div>';
  }
  const options={projectId:draft.id,query:''};
  if(gallerySource!=='results'||!jobs.length)return galleryResults(jobs,options);
+ if(page){
+  const pages=Math.ceil(page.count/page.size),pager=setsPager(page.count,pages);
+  return pager+galleryResults(jobs,options)+(pages>1?pager:'');
+ }
  // Each generation is one task. Keep all its images together across page boundaries.
  const scope=JSON.stringify([draft.id,galleryGrouping,galleryGrouping==='project'?selectedGallerySpace()?.id:null]);
  if(scope!==setsPageScope){setsPage=1;setsPageScope=scope;}
@@ -574,7 +611,7 @@ const seconds=ms=>(ms/1000).toFixed(1)+' 秒';
 async function api(url,method='GET',body,options={}){
   if(method==='POST'&&draft&&url.startsWith('/api/projects/'+draft.id+'/')&&['plan','explore','analyze','visual','strategy','select-strategy','generate','review-marketing','rewrite-sku-task','recommend-skus','research'].includes(url.split('/').at(-1)))requireResolvedConflict();
   const project=draft?.kind==='sets'?draft:null;
-  const scoped=!options.serverPreview&&project&&(url==='/api/state'||url.startsWith('/api/projects/'+project.id));
+  const scoped=!options.serverPreview&&project&&(url==='/api/state'||url.startsWith('/api/state?')||url.startsWith('/api/projects/'+project.id));
   const ticket=scoped?draftLifecycle.capture(project):null;
   if(scoped&&!draftLifecycle.active(project))throw ignoredDraftReply();
   const finish=scoped&&method!=='GET'?draftLifecycle.writing(project):null;
@@ -607,6 +644,10 @@ async function api(url,method='GET',body,options={}){
 function toast(message){if(!message)return;$('#toast').textContent=message;$('#toast').classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').classList.remove('show'),4500);}
 let assetLibraryProjects=[];
 const pollSnapshots=new WeakMap();
+// Keep only the last paged sets and ordinary A+ responses, never a live draft.
+// An inactive response can be used only after the server validates its revision.
+const returnSnapshots={sets:null,aplus:null};
+const resolvedEditors=new WeakMap();
 function mergeStateDelta(base,reply){
   const next={...base,revision:reply.revision};
   for(const [kind,{rows,created,removed}] of Object.entries(reply.delta)){
@@ -625,23 +666,46 @@ function mergeStateDelta(base,reply){
   return next;
 }
 let historyRequestId=0;
-async function refresh({poll=false,navigation=false,workspace=false}={}){
-  const previous=state;
+async function refresh({poll=false,navigation=false,workspace=false,gallery=false}={}){
+  const previous=state,target=route,requestedHash=location.hash;
   const cached=pollSnapshots.get(previous);
   const historyView=route==='history'&&!draft&&!workspace;
   const view=historyView?'history':poll&&cached&&cached.view!=='history'?cached.view:navigation&&route==='home'&&!draft&&cached?.view!=='workspace'?'home':'workspace';
   const requestId=poll?historyRequestId:++historyRequestId;
-  const params=historyView?'?'+new URLSearchParams({...historyPages,status:filter}):'';
-  const base=cached?.view===view?cached.snapshot:null;
-  const next=await api('/api/state'+params,'GET',undefined,{stateView:view,activeId:draft?.id||location.hash.split('/')[1],stateRevision:poll||navigation?base?.revision:undefined});
+  const paged=view==='workspace'&&!workspace&&(draft?.kind||route)==='sets';
+  // A poll started between leaving and opening must not reload the opposite view.
+  if(poll&&((paged&&setsLoading)||(!draft&&cached?.view==='workspace'&&Boolean(cached.snapshot.setsPage)!==paged)))return false;
+  const query=paged?setsQuery():'';
+  const params=paged?'?'+query:historyView?'?'+new URLSearchParams({...historyPages,status:filter}):'';
+  const slot=paged?'sets':view==='workspace'&&target==='aplus'?'aplus':null;
+  const current=cached?.view===view&&Boolean(cached.snapshot.setsPage)===paged?cached.snapshot:null;
+  const base=current||(navigation&&slot?returnSnapshots[slot]:null);
+  const next=await api('/api/state'+params,'GET',undefined,{stateView:view,activeId:draft?.id||location.hash.split('/')[1],stateRevision:poll||navigation||gallery?base?.revision:undefined});
+  if((navigation||poll)&&(target!==route||requestedHash!==location.hash||requestId!==historyRequestId))return false;
+  if(paged&&(requestId!==historyRequestId||(draft?.kind||route)!=='sets'||query!==setsQuery()))return false;
+  if(!paged&&!workspace&&route==='sets'&&requestId!==historyRequestId)return false;
   if(historyView&&(requestId!==historyRequestId||route!=='history'||draft))return false;
   if(!historyView&&route==='history'&&!draft&&!workspace)return false;
-  if(next.unchanged||(poll&&previous!==state)||(view==='home'&&(route!=='home'||draft||previous!==state)))return false;
+  if((next.unchanged&&(!base||base===current))||(poll&&previous!==state)||(view==='home'&&(route!=='home'||draft||previous!==state)))return false;
   if(next.history)for(const key of Object.keys(historyPages))historyPages[key]=next.history[key].page;
-  const snapshot=next.delta?mergeStateDelta(base,next):next;
+  const snapshot=next.unchanged?base:next.delta?mergeStateDelta(base,next):next;
+  if(next.setsPage){
+    snapshot.setsPage=next.setsPage;
+    if(next.jobs)snapshot.jobs=next.jobs;
+    if(next.batches)snapshot.batches=next.batches;
+  }
+  if(snapshot.setsPage)setsPage=snapshot.setsPage.page;
+  if(slot&&snapshot.revision&&Boolean(snapshot.setsPage)===paged)returnSnapshots[slot]=snapshot;
+  else if(navigation){returnSnapshots.sets=null;returnSnapshots.aplus=null;}
   state={...snapshot,assets:snapshot.assets.slice(),config:{...snapshot.config}};
   pollSnapshots.set(state,{view,snapshot});
-  if(!next.delta||next.delta.jobs||next.delta.batches)window.dispatchEvent?.(new Event('shelfie-generation-updated'));
+  // A page switch alone must not invalidate the generation quote.
+  const progressChanged=next.setsPage&&JSON.stringify(previous?.setsPage?.feedback)!==JSON.stringify(next.setsPage.feedback);
+  if(!next.delta||next.delta.jobs||next.delta.batches||progressChanged)window.dispatchEvent?.(new Event('shelfie-generation-updated'));
+  if(navigation&&next.unchanged){
+    const editor=resolvedEditors.get(snapshot);
+    if(editor)state.projects=state.projects.map(p=>p===editor.summary?structuredClone(editor.detail):p);
+  }
   assetLibraryProjects=state.projects;const labIds=new Set(state.projects.filter(p=>p.kind==='setsLab').map(p=>p.id));state.projects=state.projects.filter(p=>!labIds.has(p.id));state.jobs=state.jobs.filter(j=>!labIds.has(j.projectId));state.batches=state.batches.filter(b=>!labIds.has(b.projectId));state.config.imageModels=(state.config.imageModels||[]).filter(m=>!['gpt-image-2.6','gpt-image-2.5'].includes(m));}
 function asset(id){return state.assets.find(a=>a.id===id);}
 function date(s){return new Date(s).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});}
@@ -659,7 +723,7 @@ function appHeader(){
  return `<header class="topbar online-service-header" data-services-header>${globalThis.ShelfieServices?.render(menuOpen)||""}</header>`;}
 function intro(eyebrow,title,desc,actions=''){return `<div class="page-intro"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${desc}</p></div><div class="row">${actions}</div></div>`;}
 function empty(title,desc,action=''){return `<div class="empty"><div class="empty-icon">✧</div><h3>${title}</h3><p>${desc}</p>${action}</div>`;}
-function render(){if(workspaceSuspended||location.hash.split('/')[0]==='#sets-lab')return;const clothScroll=['.smart-form-scroll','.smart-results-scroll','.cloth-form-scroll','.cloth-content-scroll','.replica-form-scroll','.replica-results-scroll','.sku-drawer-scroll'].map(q=>[q,document.querySelector(q)?.scrollTop||0]);const skuOpen=[...document.querySelectorAll('.sku-editor[open]')].map(el=>el.querySelector('[data-sku-field]')?.dataset.sku);const clothOpen=[...document.querySelectorAll('[data-cloth-details][open]')].map(el=>el.dataset.clothDetails);const formScroll=document.querySelector('.aplus-form-scroll,.page-sets:not(.page-aplus) .brief-panels')?.scrollTop||0;const paramOpen=document.querySelector('.aplus-params')?.open;const planScroll=document.querySelector('.plan-drawer-scroll')?.scrollTop||0;const styleHeight=document.querySelector('textarea[data-field="style"]')?.style.height;shell();const c=$('#content');c.innerHTML=route==='membership'?(globalThis.ShelfieMembership?.render()||'<div class="loading">正在加载会员页面…</div>'):route==='my'?globalThis.ShelfieMy.render({state,toast}):route==='home'?home():['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)?workbench():route==='templates'?templates():route==='assets'?assetsPage():route==='history'?history():agent();if(route==='my')void globalThis.ShelfieMy.mount();if(route==='membership')void globalThis.ShelfieMembership?.mount();updateBadges();const formPane=document.querySelector('.aplus-form-scroll,.page-sets:not(.page-aplus) .brief-panels');if(formPane)formPane.scrollTop=formScroll;const paramsPane=document.querySelector('.aplus-params');if(paramsPane&&paramOpen!==undefined)paramsPane.open=paramOpen;const planPane=document.querySelector('.plan-drawer-scroll');if(planPane)planPane.scrollTop=planScroll;const styleInput=document.querySelector('textarea[data-field="style"]');if(styleInput&&styleHeight)styleInput.style.height=styleHeight;for(const el of document.querySelectorAll('.sku-editor'))el.open=skuOpen.includes(el.querySelector('[data-sku-field]')?.dataset.sku);for(const [q,top] of clothScroll){const el=document.querySelector(q);if(el)el.scrollTop=top;}for(const el of document.querySelectorAll("[data-cloth-details]"))if(clothOpen.includes(el.dataset.clothDetails))el.open=true;}
+function render(){if(workspaceSuspended||location.hash.split('/')[0]==='#sets-lab')return;const clothScroll=['.smart-form-scroll','.smart-results-scroll','.cloth-form-scroll','.cloth-content-scroll','.replica-form-scroll','.replica-results-scroll','.sku-drawer-scroll'].map(q=>[q,document.querySelector(q)?.scrollTop||0]);const skuOpen=[...document.querySelectorAll('.sku-editor[open]')].map(el=>el.querySelector('[data-sku-field]')?.dataset.sku);const clothOpen=[...document.querySelectorAll('[data-cloth-details][open]')].map(el=>el.dataset.clothDetails);const formScroll=document.querySelector('.aplus-form-scroll,.page-sets:not(.page-aplus) .brief-panels')?.scrollTop||0;const paramOpen=document.querySelector('.aplus-params')?.open;const planScroll=document.querySelector('.plan-drawer-scroll')?.scrollTop||0;const styleHeight=document.querySelector('textarea[data-field="style"]')?.style.height;shell();const c=$('#content');c.innerHTML=route==='membership'?(globalThis.ShelfieMembership?.render()||'<div class="loading">正在加载会员页面…</div>'):route==='my'?globalThis.ShelfieMy.render({state,toast}):route==='home'?home():['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)?workbench():route==='templates'?templates():route==='assets'?assetsPage():route==='history'?history():agent();if(route==='my')void globalThis.ShelfieMy.mount();if(route==='membership')void globalThis.ShelfieMembership?.mount();updateBadges();const formPane=document.querySelector('.aplus-form-scroll,.page-sets:not(.page-aplus) .brief-panels');if(formPane&&formScroll)formPane.scrollTop=formScroll;const paramsPane=document.querySelector('.aplus-params');if(paramsPane&&paramOpen!==undefined)paramsPane.open=paramOpen;const planPane=document.querySelector('.plan-drawer-scroll');if(planPane&&planScroll)planPane.scrollTop=planScroll;const styleInput=document.querySelector('textarea[data-field="style"]');if(styleInput&&styleHeight)styleInput.style.height=styleHeight;for(const el of document.querySelectorAll('.sku-editor'))el.open=skuOpen.includes(el.querySelector('[data-sku-field]')?.dataset.sku);for(const [q,top] of clothScroll){const el=document.querySelector(q);if(el&&top)el.scrollTop=top;}for(const el of document.querySelectorAll("[data-cloth-details]"))if(clothOpen.includes(el.dataset.clothDetails))el.open=true;}
 const homeModules=()=>[
  {id:'sets',name:names.sets,description:state.config.tools.find(t=>t.id==='sets')?.description||'从商品资料到整套视觉方案'},
  {id:'smart',name:names.smart,description:'快捷生成与 Agent 多任务策划'},
@@ -1087,7 +1151,7 @@ function planningControls(p){if(p.kind==='aplus')return aplusControls(p);if(p.ki
 function imageModelSuggestions(){return `<datalist id="image-model-options">${(state.config.imageModels||[]).map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>`;}
 function taskSizes(ratio){return Object.entries(state.config.sizes).filter(([key])=>key===ratio||key.startsWith(ratio+'-')).map(([,size])=>size);}
 function taskSelect(c,key,options,value){return `<select data-card="${c.id}" data-key="${key}" aria-label="${{outputKind:'输出角色',quality:'质量',size:'像素尺寸',imgRatio:'比例'}[key]||key}">${options.map(v=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(optionLabel(key,v))}</option>`).join('')}</select>`;}
-function compactBatchImage(j,kind){const a=asset(j.resultId);return `<article class="batch-image-tile"><div class="batch-image-frame">${a?`<button data-action="preview" data-id="${a.id}" aria-label="查看${esc(j.title)}"><img src="${a.url}?thumb" alt="${esc(j.title)}" loading="lazy" decoding="async"></button>`:`<div class="batch-image-pending ${j.status}" role="status">${esc(statusNames[j.status])}${j.error?'<small>'+esc(j.error)+'</small>':''}</div>`}</div><div class="batch-image-actions">${a&&j.mode==='live'&&a.source==='ai'?btn('edit-image-text','编辑文字','text-button',`data-id="${j.id}"`):''}${a?`<a href="${a.url}?download" download class="text-button">下载</a>`:''}${j.status==='failed'?btn('retry-job','重试','text-button',`data-id="${j.id}"`):''}${kind!=='sets'&&kind!=='whitebg'&&!j.whitebg&&j.timing?btn('generation-timing','耗时','text-button',`data-id="${j.id}"`):''}<span title="${esc(j.title)}">${esc(j.title)}</span></div></article>`;}
+function compactBatchImage(j,kind,eager=false){const a=asset(j.resultId);return `<article class="batch-image-tile"><div class="batch-image-frame">${a?`<button data-action="preview" data-id="${a.id}" aria-label="查看${esc(j.title)}"><img src="${a.url}?thumb" alt="${esc(j.title)}" loading="${eager?'eager':'lazy'}" decoding="async"></button>`:`<div class="batch-image-pending ${j.status}" role="status">${esc(statusNames[j.status])}${j.error?'<small>'+esc(j.error)+'</small>':''}</div>`}</div><div class="batch-image-actions">${a&&j.mode==='live'&&a.source==='ai'?btn('edit-image-text','编辑文字','text-button',`data-id="${j.id}"`):''}${a?`<a href="${a.url}?download" download class="text-button">下载</a>`:''}${j.status==='failed'?btn('retry-job','重试','text-button',`data-id="${j.id}"`):''}${kind!=='sets'&&kind!=='whitebg'&&!j.whitebg&&j.timing?btn('generation-timing','耗时','text-button',`data-id="${j.id}"`):''}<span title="${esc(j.title)}">${esc(j.title)}</span></div></article>`;}
 const collapsedBatchImages=new Set();
 const batchTimeFormat=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function batchHeading(b){
@@ -1098,7 +1162,11 @@ function batchHeading(b){
  const time=values.year+'/'+values.month+'/'+values.day+' '+values.hour+':'+values.minute;
  return '<div class="batch-heading"><strong class="batch-product-name">'+esc(product)+'</strong><span class="batch-kind">'+esc(names[b.snapshot?.kind||p?.kind]||'电商套图')+'</span><span class="batch-heading-detail">'+(ordinal?'第 '+ordinal+' 批 · ':'')+'<time datetime="'+esc(b.createdAt)+'">'+esc(time)+'</time></span></div>';
 }
-function compactBatchPanels(list,visibleJobs){return list.map(b=>{const p=state.projects.find(p=>p.id===b.projectId);return `<article class="batch-panel compact-batch" data-result-batch="${esc(b.id)}"><header class="compact-batch-header"><div class="compact-batch-meta">${batchHeading(b)}</div><div class="compact-batch-actions">${btn('restore-batch','查看并再次创作','batch-recreate',`data-id="${b.id}"`)}${btn('batch-add-project','加入项目','outline',`data-id="${b.projectId}"`)}<a class="text-button" href="/api/batches/${b.id}/export">打包下载</a><details class="batch-more"><summary aria-label="更多批次操作">⋯</summary><div class="batch-more-menu">${btn('batch-guidance','查看策划指导','text-button',`data-id="${b.id}"`)}${deleteTaskButton('batches',b.id)}${b.counts.failed?btn('retry-batch','只重试失败项','text-button',`data-id="${b.id}"`):''}</div></details></div></header><div class="compact-batch-images" id="batch-images-${esc(b.id)}" ${collapsedBatchImages.has(b.id)?'hidden':''}>${(visibleJobs||state.jobs).filter(j=>j.batchId===b.id).sort((a,b)=>a.cardIndex-b.cardIndex||a.outputIndex-b.outputIndex).map(job=>compactBatchImage(job,b.snapshot?.kind||p?.kind)).join('')}</div><div class="batch-images-footer"><button data-action="toggle-batch-images" data-id="${esc(b.id)}" aria-controls="batch-images-${esc(b.id)}" aria-expanded="${!collapsedBatchImages.has(b.id)}">${collapsedBatchImages.has(b.id)?'展开图片 ⌄':'收起图片 ⌃'}</button></div></article>`;}).join('');}
+function compactBatchPanels(list,visibleJobs){
+ // Count positions, not finished images, so polling keeps existing thumbnails in place.
+ const eagerLimit=['sets','aplus'].includes(draft?.kind)?8:0;
+ let position=0;
+ return list.map(b=>{const p=state.projects.find(p=>p.id===b.projectId);return `<article class="batch-panel compact-batch" data-result-batch="${esc(b.id)}"><header class="compact-batch-header"><div class="compact-batch-meta">${batchHeading(b)}</div><div class="compact-batch-actions">${btn('restore-batch','查看并再次创作','batch-recreate',`data-id="${b.id}"`)}${btn('batch-add-project','加入项目','outline',`data-id="${b.projectId}"`)}<a class="text-button" href="/api/batches/${b.id}/export">打包下载</a><details class="batch-more"><summary aria-label="更多批次操作">⋯</summary><div class="batch-more-menu">${btn('batch-guidance','查看策划指导','text-button',`data-id="${b.id}"`)}${deleteTaskButton('batches',b.id)}${b.counts.failed?btn('retry-batch','只重试失败项','text-button',`data-id="${b.id}"`):''}</div></details></div></header><div class="compact-batch-images" id="batch-images-${esc(b.id)}" ${collapsedBatchImages.has(b.id)?'hidden':''}>${(visibleJobs||state.jobs).filter(j=>j.batchId===b.id).sort((a,b)=>a.cardIndex-b.cardIndex||a.outputIndex-b.outputIndex).map(job=>compactBatchImage(job,b.snapshot?.kind||p?.kind,!collapsedBatchImages.has(b.id)&&position++ < eagerLimit)).join('')}</div><div class="batch-images-footer"><button data-action="toggle-batch-images" data-id="${esc(b.id)}" aria-controls="batch-images-${esc(b.id)}" aria-expanded="${!collapsedBatchImages.has(b.id)}">${collapsedBatchImages.has(b.id)?'展开图片 ⌄':'收起图片 ⌃'}</button></div></article>`;}).join('');}
 function batchPanels(projectId=null,visibleJobs=null,batches=state.batches||[]){const list=batches.filter(b=>(!projectId||b.projectId===projectId)&&(!visibleJobs||visibleJobs.some(j=>j.batchId===b.id)));if(!list.length)return '';if(['aiediting','whitebg','retouch','anyedit','smart','sets','clothing','aplus','replica'].includes(draft?.kind))return compactBatchPanels(draft?.kind==='sets'?[...list].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))):list,visibleJobs);return `<div class="section-title"><h2>生成批次与输入快照</h2><span>历史回填会创建副本</span></div>${list.map(b=>`<article class="batch-panel"><div class="row spread">${batchHeading(b)}<span class="tag">${({queued:'排队中',running:'执行中',succeeded:'全部完成',partial:'部分失败',failed:'失败'})[b.status]}</span></div><p class="muted">${date(b.createdAt)} · ${b.total} 张 · 完成 ${b.counts.succeeded} / 失败 ${b.counts.failed} / 排队 ${b.counts.queued} / 运行 ${b.counts.running}</p><details><summary>查看本批统一视觉指导</summary><p>${esc(b.globalVisualDirection)}</p></details><div class="row">${b.counts.failed?btn('retry-batch','只重试失败项','outline',`data-id="${b.id}"`):''}${btn('restore-batch','回填为新企划','text-button',`data-id="${b.id}"`)}<a class="text-button" href="/api/batches/${b.id}/export">下载本批 ZIP ↓</a><details class="batch-more"><summary aria-label="更多批次操作">⋯</summary><div class="batch-more-menu">${deleteTaskButton('batches',b.id)}</div></details></div><div class="results-grid batch-results">${(visibleJobs||state.jobs).filter(j=>j.batchId===b.id).sort((a,b)=>a.cardIndex-b.cardIndex||a.outputIndex-b.outputIndex).map(jobCard).join('')}</div></article>`).join('')}`;}
 let planDrawerOpen=false,planningPending=false;const planningProjects=new Set();
 function planningProgress(p){
@@ -1377,6 +1445,12 @@ function generationFeedback(cardId){
  if(!draft)return null;
  if(generationSubmitting===draft.id)return {label:'正在提交生成任务…',disabled:true,pending:true};
  if(draft.kind==='sets'&&draft.setsPlanNeedsReview)return {label:'套图方案待更新',disabled:true};
+ if(state.setsPage&&draft.kind==='sets'){
+  const info=state.setsPage.feedback.find(f=>f.projectId===draft.id&&f.cardId===(cardId||undefined));
+  if(!info)return null;
+  if(info.running)return {label:'生成中 · '+info.done+'/'+info.total+'（'+info.running+' 张处理中）',disabled:true,pending:true};
+  return {label:info.failed?'本批已结束 · '+info.failed+' 张失败 · 再次生成':'生成完成 · 再次生成',disabled:false,pending:false};
+ }
  const jobs=state.jobs.filter(j=>j.projectId===draft.id&&(!cardId||j.cardId===cardId));
  const active=jobs.filter(j=>['queued','running'].includes(j.status));
  if(active.length){const batchIds=new Set(active.map(j=>j.batchId));const batch=jobs.filter(j=>batchIds.has(j.batchId));const done=batch.filter(j=>['succeeded','failed'].includes(j.status)).length;return {label:'生成中 · '+done+'/'+batch.length+'（'+active.length+' 张处理中）',disabled:true,pending:true};}
@@ -1460,15 +1534,23 @@ async function leaveWorkspace(){
 function generatedProjects(){const ids=new Set([...state.jobs.map(j=>j.projectId),...(state.batches||[]).map(b=>b.projectId)]);return state.projects.filter(p=>ids.has(p.id));}
 async function editorProject(row){
  if(!row?.summaryOnly)return row;
+ const snapshot=pollSnapshots.get(state)?.snapshot;
  const result=await api('/api/projects/'+encodeURIComponent(row.id),'GET',undefined,{serverPreview:true});
  if(result?.id!==row.id||result.kind!==row.kind||result.summaryOnly)throw Error('无法加载完整企划，请重新打开。');
  const index=state.projects.indexOf(row);
- if(index!==-1)state.projects[index]=result;
+ if(index!==-1){
+  state.projects[index]=result;
+  if(snapshot&&snapshot===pollSnapshots.get(state)?.snapshot&&row.updatedAt&&row.updatedAt===result.updatedAt&&
+    (snapshot===returnSnapshots.sets||snapshot===returnSnapshots.aplus)){
+   resolvedEditors.set(snapshot,{summary:row,detail:structuredClone(result)});
+  }
+ }
  return result;
 }
 function recentGeneratedProject(kind){
  const candidates=state.projects.filter(p=>p.kind===kind&&(!p.workspaceClosed||p.cards?.length||p.cardCount));
- const activity=p=>[...(p.planningStatus||p.cards?.length||p.cardCount?[{status:p.planningStatus==='running'?'running':'succeeded',createdAt:p.planningStartedAt||p.updatedAt||p.createdAt||''}]:[]),...state.jobs.filter(j=>j.projectId===p.id),...(state.batches||[]).filter(b=>b.projectId===p.id)];
+ const records=state.setsPage?.activity||[...state.jobs,...(state.batches||[])];
+ const activity=p=>[...(p.planningStatus||p.cards?.length||p.cardCount?[{status:p.planningStatus==='running'?'running':'succeeded',createdAt:p.planningStartedAt||p.updatedAt||p.createdAt||''}]:[]),...records.filter(j=>j.projectId===p.id)];
  const reset=candidates.filter(p=>p.workspaceReset).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')))[0];
  if(reset&&!candidates.some(p=>activity(p).some(j=>String(j.createdAt||'')>String(reset.createdAt||''))))return reset;
  return candidates.filter(p=>activity(p).length&&(!reset||activity(p).some(j=>String(j.createdAt||'')>=String(reset.createdAt||'')))).sort((a,b)=>{
@@ -1795,7 +1877,7 @@ async function generate(cardIds){
  if(draft?.kind==='sets'&&draft.multiSku&&draft.cards.some(c=>c.selected&&(!cardIds||cardIds.includes(c.id))&&(c.skuNeedsRewrite||/【当前展示 SKU】/.test(c.prompt||''))))throw new Error('展示 SKU 已更改，请先点击“更新该图方案”，确认新构图后再生成。');
  if(generationFeedback(cardIds?.length===1?cardIds[0]:null)?.disabled){toast('生成任务正在处理中，请等待完成');return;}
  generationSubmitting=draft.id;updateGenerationFeedback();
- try{prepareModelAction('generate');await save();if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();const submission=cardIds?{cardIds}:{};if(draft.kind==='sets')submission.updatedAt=draft.updatedAt;await api(`/api/projects/${draft.id}/generate`,'POST',submission);if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();await refresh();if(draft===generatingDraft&&acceptsDraftReply(replyTicket)&&draft.kind==='sets'&&!dirty&&!hasSaveConflict(generatingDraft)){const saved=state.projects.find(p=>p.id===draft.id);if(saved&&!saved.summaryOnly)draft=structuredClone(saved);}if(draft.kind==='sets')setsPage=1;if(draft.kind==='aplus')aplusResultTab='results';render();toast('任务已加入本机队列，可以继续编辑或离开此页');}
+ try{prepareModelAction('generate');await save();if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();const submission=cardIds?{cardIds}:{};if(draft.kind==='sets')submission.updatedAt=draft.updatedAt;await api(`/api/projects/${draft.id}/generate`,'POST',submission);if(!acceptsDraftReply(replyTicket))throw ignoredDraftReply();if(draft.kind==='sets')setsPage=1;await refresh();if(draft===generatingDraft&&acceptsDraftReply(replyTicket)&&draft.kind==='sets'&&!dirty&&!hasSaveConflict(generatingDraft)){const saved=state.projects.find(p=>p.id===draft.id);if(saved&&!saved.summaryOnly)draft=structuredClone(saved);}if(draft.kind==='aplus')aplusResultTab='results';render();toast('任务已加入本机队列，可以继续编辑或离开此页');}
  finally{generationSubmitting=null;updateGenerationFeedback();}
 }
 document.addEventListener('input',e=>{const el=e.target;if(!draft)return;if(el.dataset.skuField){const sku=draft.skus.find(s=>s.id===el.dataset.sku);if(sku){sku[el.dataset.skuField]=el.value;markDirty();}}});
@@ -1885,7 +1967,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-acti
   else if(a==='toggle-batch-images'){const id=b.dataset.id,collapsed=!collapsedBatchImages.has(id);if(collapsed)collapsedBatchImages.add(id);else collapsedBatchImages.delete(id);const images=document.getElementById(b.getAttribute('aria-controls'));if(images)images.hidden=collapsed;b.setAttribute('aria-expanded',String(!collapsed));b.textContent=collapsed?'展开图片 ⌄':'收起图片 ⌃';if(collapsed)b.closest('.compact-batch')?.scrollIntoView({block:'nearest'});}
   else if(a==='batch-guidance'){const batch=state.batches.find(v=>v.id===b.dataset.id);if(batch)modal('<h2>本批策划指导</h2><p style="white-space:pre-wrap;line-height:1.8">'+esc(batch.globalVisualDirection||'暂无策划指导')+'</p>');}
   else if(a==='batch-add-project'){await save();const p=await editorProject(state.projects.find(p=>p.id===b.dataset.id));if(p){if(draft?.id!==p.id){await leaveWorkspace();draft=structuredClone(p);route=p.kind;dirty=false;historyReplace('#'+route+'/'+p.id);render();}openProjectSpaceDialog();}}
-  else if(a==='restore-batch'){await leaveWorkspace();const p=await api('/api/batches/'+b.dataset.id+'/restore','POST',{});if(p.kind==='sets'){p.restoredBatchId=b.dataset.id;try{sessionStorage.setItem('shelfie-restored-batch:'+p.id,b.dataset.id);}catch{}}await refresh({workspace:true});draft=p;route=p.kind;dirty=false;historyReplace('#'+p.kind+'/'+p.id);render();toast('已从历史快照创建新企划');}
+  else if(a==='restore-batch'){await leaveWorkspace();const p=await api('/api/batches/'+b.dataset.id+'/restore','POST',{});if(p.kind==='sets'){p.restoredBatchId=b.dataset.id;try{sessionStorage.setItem('shelfie-restored-batch:'+p.id,b.dataset.id);}catch{}}draft=p;route=p.kind;dirty=false;await refresh({workspace:p.kind!=='sets'});historyReplace('#'+p.kind+'/'+p.id);render();toast('已从历史快照创建新企划');}
   else if(a==='export'){
 await save();location.href=`/api/projects/${draft.id}/export`;}
   else if(a==='open-project')location.hash=`${state.projects.find(p=>p.id===b.dataset.id).kind}/${b.dataset.id}`;
@@ -2022,7 +2104,7 @@ function updatePolledResults(el,markup){
  }else el.innerHTML=markup;
  resultPollMarkup.set(el,markup);
 }
-setInterval(async()=>{if(workspaceSuspended||preparingServerContent()||location.hash.split('/')[0]==='#sets-lab'||statePollPending||document.hidden)return;const pollDraft=draft,pollTicket=currentDraftTicket(),pollEditVersion=planningEditVersion(pollDraft),pollUnsaved=unconfirmedPlanningInput(pollDraft);statePollPending=true;try{const hadPlanning=draft?.planningStatus==='running';const active=hadPlanning||state.history?.active||state.projects.some(p=>p.planningStatus==='running')||[...state.jobs,...(state.talentJobs||[])].some(j=>['queued','running'].includes(j.status)||j.visualReview?.status==='running');if(!active)return;
+setInterval(async()=>{if(workspaceSuspended||preparingServerContent()||location.hash.split('/')[0]==='#sets-lab'||statePollPending||document.hidden)return;const pollDraft=draft,pollTicket=currentDraftTicket(),pollEditVersion=planningEditVersion(pollDraft),pollUnsaved=unconfirmedPlanningInput(pollDraft);statePollPending=true;try{const hadPlanning=draft?.planningStatus==='running';const active=hadPlanning||state.setsPage?.active||state.history?.active||state.projects.some(p=>p.planningStatus==='running')||[...state.jobs,...(state.talentJobs||[])].some(j=>['queued','running'].includes(j.status)||j.visualReview?.status==='running');if(!active)return;
   if(await refresh({poll:true})===false||!acceptsDraftReply(pollTicket))return;
   if(hadPlanning)reconcilePlanningPoll(pollDraft,pollTicket,pollEditVersion,pollUnsaved,state.projects.find(p=>p.id===pollDraft.id));globalThis.ShelfieTalents?.refresh(clothingContext());if(['sets','clothing','aplus','replica','smart','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){if(route==='aiediting')globalThis.ShelfieEditing.refresh();if(route==='whitebg')globalThis.ShelfieWhitebg.refresh();if(route==='retouch')globalThis.ShelfieRetouch.refresh();if(route==='anyedit')globalThis.ShelfieAnyedit.refresh();if(route==='smart')globalThis.ShelfieSmart.refresh();if(route==='replica')globalThis.ShelfieReplica.refresh();if(route==='clothing')refreshGallery();const el=$('#project-results');if(el&&(draft?.kind!=='aplus'||aplusResultTab==='results')){updatePolledResults(el,projectResultsView());}updateGenerationFeedback();}else if(['history','home','assets','my'].includes(route)&&!(route==='my'&&location.hash.split('/')[1]==='profile'))render();}catch{}finally{statePollPending=false;}},1500);
 
