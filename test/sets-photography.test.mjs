@@ -150,6 +150,11 @@ test('structured rejection includes exact field and fragment; props only checks 
  ];
  for(const [row,field,fragment]of cases)assert.throws(()=>parsePhotographyTasks({tasks:[row]},skeleton,{known:'资料依据'}),e=>e.code==='PHOTOGRAPHY_STRUCTURE_INVALID'&&e.validation.field===field&&e.validation.fragment===fragment);
  assert.equal(parsePhotographyTasks({tasks:[{...base,props:[{name:'素色餐盘',basis:['known']}]}]},skeleton,{known:'资料依据'})[0].props[0].basis[0],'known');
+ const sources={'brief-scene':'朋友小聚时作为个人分饮杯盛放软饮，搭配分享类餐食'};
+ const cited=ref=>parsePhotographyTasks({tasks:[{...base,props:[{name:'软饮',basis:[ref]}]}]},skeleton,sources);
+ assert.deepEqual(cited('briefReference：朋友小聚时作为个人分饮杯盛放软饮')[0].props[0].basis,['brief-scene']);
+ assert.throws(()=>cited('briefReference：配红酒'),/材料依据/);
+ assert.throws(()=>cited('briefReference：'),/材料依据/);
  assert.throws(()=>parsePhotographyPrinciples({principles:{...principles,drink:'空杯'}}),e=>e.validation.field==='principles.drink'&&e.validation.fragment==='空杯');
 });
 

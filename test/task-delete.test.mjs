@@ -1,7 +1,8 @@
+import {workspaceContext} from './helpers/workspace-context.mjs';
 import { authenticatedFetch as fetch } from './helpers/authenticated-fetch.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -30,16 +31,26 @@ test('删除任务原子移除批次及结果，保留其他任务、输入和�
  }finally{store.close();assert.equal(path.dirname(dir),tmpdir());await rm(dir,{recursive:true,force:true});}
 });
 test('所有模块共享删除确认，取消不请求接口、今天不再提示只在删除成功后保存',async()=>{
- let source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');source=source.replace('await refresh();await navigate();','');
  const calls=[],memory=new Map(),dialog={innerHTML:'',showModal(){this.open=true;},close(){this.open=false;}};
- const context=vm.createContext({document:{addEventListener(){},querySelector(s){return s==='#dialog'?dialog:null;},querySelectorAll(){return [];}},window:{addEventListener(){}},localStorage:{getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)},setInterval(){},clearTimeout(){},setTimeout(){},console,performance,structuredClone,crypto:globalThis.crypto});
- vm.runInContext(source,context);
+ const clicks=[];
+ const context=await workspaceContext({
+  document:{addEventListener(type,fn){if(type==='click')clicks.push(fn);},querySelector(s){return s==='#dialog'?dialog:null;}},
+  localStorage:{getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)}
+ });
  vm.runInContext(`state={batches:[{id:'b',projectId:'p',createdAt:'2026-11-11',counts:{failed:0}}],jobs:[],projects:[{id:'p',kind:'sets'}]};`,context);
  for(const kind of ['sets','clothing','aplus','replica','single','video']){const html=vm.runInContext(`draft={kind:'${kind}'};batchPanels()`,context);assert.match(html,/request-task-delete/);}
  vm.runInContext(`openTaskDelete('batches','b')`,context);
  assert.match(dialog.innerHTML,/删除任务会删除原任务及生成结果/);assert.match(dialog.innerHTML,/今天不再提示/);assert.match(dialog.innerHTML,/data-action="close-dialog">取消/);assert.equal(memory.size,0);
+ context.call=(...args)=>calls.push(args);
+ vm.runInContext('api=async(...args)=>call(...args)',context);
+ const cancel={dataset:{action:'close-dialog'},closest(selector){return selector==='[data-action]'?this:null;}};
+ for(const click of clicks)await click({target:cancel});
+ assert.equal(dialog.open,false);
+ assert.equal(calls.length,0);
+ assert.equal(memory.size,0);
+ vm.runInContext("openTaskDelete('batches','b')",context);
  const panel={isConnected:true,querySelectorAll(){return [];},querySelector(s){return s==='#task-delete-skip-today'?{checked:true}:{textContent:''};}};
- context.panel=panel;context.call=(...args)=>calls.push(args);
+ context.panel=panel;
  vm.runInContext(`api=async(...args)=>{call(...args);throw Error('正在生成');};`,context);
  await vm.runInContext(`performTaskDelete('batches','b',panel)`,context);assert.equal(memory.size,0);
  vm.runInContext(`api=async(...args)=>{call(...args);return {};};refresh=async()=>{};render=()=>{};toast=()=>{};`,context);

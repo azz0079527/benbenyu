@@ -63,3 +63,35 @@ test('电商套图恢复作品来源和项目筛选，保留其他企划及历�
   assert.equal(run("defaultProjectSpaceName('',new Date('2026-11-08T11:35:00Z'))"),'Shelfie_20261108_1935');
   assert.equal(run("defaultProjectSpaceName('长'.repeat(100)).length"),50);
 });
+
+test('创作结果每页 15 个完整任务，翻页回顶、刷新保留页码，按项目重新计数',async()=>{
+ const {workspaceContext}=await import('./helpers/workspace-context.mjs');
+ const clicks=[],panel={scrollTop:400},content={};
+ const context=await workspaceContext({document:{
+  addEventListener(type,fn){if(type==='click')clicks.push(fn);},
+  querySelector(q){return q==='#project-results'?panel:q==='[data-gallery-content]'?content:null;}
+ }});
+ const run=code=>vm.runInContext(code,context);
+ run(`
+  draft={kind:'sets',id:'a'};
+  state={projects:[{...draft,projectSpaceId:'space'},{kind:'sets',id:'b'}],projectSpaces:[{id:'space',name:'杯子'}],batches:[],jobs:[]};
+  for(let i=0;i<16;i++){
+    const batchId='b'+i,projectId=i===15?'b':'a',createdAt=new Date(1700000000000-i*1000).toISOString();
+    state.batches.push({id:batchId,projectId,createdAt,counts:{failed:0}});
+    for(let n=0;n<2;n++)state.jobs.push({id:i+'-'+n,batchId,projectId,createdAt});
+  }
+  compactBatchImage=j=>'<i>'+j.id+'</i>';
+ `);
+ const first=run('galleryContent()');
+ assert.match(first,/共 16 个任务 · 第 1 \/ 2 页/);
+ assert.equal(first.match(/<i>/g).length,30);
+ assert.doesNotMatch(first,/<i>15-/);
+ const target={dataset:{setsPage:'2'},closest(q){return q==='[data-sets-page]'||q==='#project-results'?this:null;}};
+ for(const click of clicks)await click({target});
+ assert.equal(panel.scrollTop,0);
+ assert.match(content.innerHTML,/<i>15-0<\/i><i>15-1<\/i>/);
+ assert.equal(run('galleryContent()'),content.innerHTML);
+ assert.match(run("galleryGrouping='project';galleryContent()"),/共 15 个任务 · 第 1 \/ 1 页/);
+ run("galleryGrouping='function';galleryContent();setsPage=2;state.jobs.splice(-2)");
+ assert.match(run('galleryContent()'),/第 1 \/ 1 页/);
+});

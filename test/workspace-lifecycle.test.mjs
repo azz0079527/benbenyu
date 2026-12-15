@@ -1,10 +1,9 @@
+import {workspaceContext} from './helpers/workspace-context.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 test('切换功能关闭未生图工作区，返回恢复已提交企划；历史只包含已提交记录',async()=>{
- let source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');source=source.replace('await refresh();await navigate();','');
- const c=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){}},setInterval(){},clearTimeout(){},setTimeout(){},console,performance,structuredClone,crypto:globalThis.crypto});vm.runInContext(source,c);
+ const c=await workspaceContext();
  await vm.runInContext(`(async()=>{
   globalThis.calls=[];globalThis.location={hash:'#home'};
   state={projects:[{id:'old',kind:'sets'},{id:'generated',kind:'sets'}],jobs:[{projectId:'generated',status:'failed'}],batches:[]};
@@ -20,8 +19,7 @@ test('切换功能关闭未生图工作区，返回恢复已提交企划；历�
  assert.deepEqual(JSON.parse(JSON.stringify(c.calls)),[['/api/projects/old/leave','POST']]);
 });
 test('套图重置保存标记，切换模块回来优先恢复空白任务，历史作品保留',async()=>{
- let source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');source=source.replace('await refresh();await navigate();','');
- const c=vm.createContext({document:{addEventListener(){}},window:{addEventListener(){}},setInterval(){},clearTimeout(){},setTimeout(){},console,performance,structuredClone,crypto:globalThis.crypto});vm.runInContext(source,c);
+ const c=await workspaceContext();
  await vm.runInContext(`(async()=>{
   globalThis.location={hash:'#sets'};
   const old={id:'old',kind:'sets',product:'旧商品',createdAt:'2026-11-08T00:00:00Z'};

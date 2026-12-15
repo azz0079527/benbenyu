@@ -127,7 +127,10 @@ const css=document.createElement('link');css.rel='stylesheet';css.href='/sets-la
 const root=document.querySelector('#app');let workspaceActive=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let state,draft,busy=false,drawerOpen=false,visualWindowOpen=false,labNavCollapsed=false,notice='',noticeError=false,planningFeedback=null;let factsReview={projectId:null,text:''};let confirmedCandidates=[];let materialReview={projectId:null,value:null,custom:false};let temperatureReview={projectId:null,value:null,custom:false};
-async function api(path,method='GET',data){const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});const v=await r.json();if(!r.ok)throw Error(v.error||'操作失败');return v;}
+async function api(path,method='GET',data,revision){
+ const headers={'Content-Type':'application/json'};
+ if(revision)headers['X-State-Revision']=revision;
+ const r=await fetch(path,{method,headers,...(data?{body:JSON.stringify(data)}:{})});const v=await r.json();if(!r.ok)throw Error(v.error||'操作失败');return v;}
 function dimensionStatus(j){const d=j.dimensionCheck;if(!d)return '<p class="lab-muted">实际像素尚未核验</p>';return '<p class="'+(d.status==='passed'?'lab-muted':'lab-error')+'">尺寸'+(d.status==='passed'?'合格':d.status==='mismatch'?'不符':'无法核验')+'：实际 '+esc(d.width||'?')+'×'+esc(d.height||'?')+'，卡片 '+esc(d.cardSize)+'，请求 '+esc(d.requestSize)+(d.status==='passed'?'':'；原图保留，生成已结算，不能确认')+'</p>';}
 const endpoint=()=>'/api/sets-lab/projects/'+draft.id;
 async function refresh(){state=await api('/api/state');if(draft?.id)draft=state.projects.find(p=>p.id===draft.id)||draft;}
@@ -291,4 +294,7 @@ async function pollPlanningStatus(){
  }catch{}finally{planningPollPending=false;}
 }
 setInterval(pollPlanningStatus,3000);
-setInterval(async()=>{if(!workspaceActive||!draft||busy||!state.jobs.some(j=>j.projectId===draft.id&&['queued','running'].includes(j.status)))return;try{const next=await api('/api/state');if(!workspaceActive||busy)return;state=next;const target=root.querySelector('#lab-results-content'),top=target.scrollTop;target.innerHTML=panel(6);target.scrollTop=top;}catch{}},4000);
+setInterval(async()=>{if(!workspaceActive||!draft||busy||!state.jobs.some(j=>j.projectId===draft.id&&['queued','running'].includes(j.status)))return;try{const previous=state;
+ const next=await api('/api/state','GET',undefined,previous.revision);
+ if(next.unchanged||!workspaceActive||busy||previous!==state)return;
+ state=next;const target=root.querySelector('#lab-results-content'),top=target.scrollTop;target.innerHTML=panel(6);target.scrollTop=top;}catch{}},4000);

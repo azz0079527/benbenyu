@@ -54,7 +54,7 @@ test('独立模拟接口验证同名模型、阶段参数、用量、部分失�
    saved.toolModels.plan.maxOutputTokens=84;await steps.text(req,p,'cards','cards',assets);assert.equal(calls.at(-1).body.max_tokens,84);
    saved.toolModels.plan.modelId='a';await steps.text(req,p,'cards','cards',assets);assert.equal(calls.at(-1).label,'a');
    unknown=true;await steps.text(req,p,'cards','unknown usage',assets);assert.equal(store.list('modelCosts').find(r=>r.usage===null&&r.outcome==='returned').usage,null);
-   saved.models[0].reasoningEffort='code';await steps.text(req,p,'cards','code',assets);assert.equal(calls.at(-1).body.reasoning_effort,undefined);
+   saved.models[0].reasoningEffort='code';await steps.text(req,p,'cards','code',assets);assert.equal(calls.at(-1).body.reasoning_effort,'low');
    saved.textServiceEnabled=false;const count=calls.length;await assert.rejects(steps.text(req,p,'cards','closed',assets),/关闭/);assert.equal(calls.length,count);saved.textServiceEnabled=true;
    saved.models[1].enabled=false;saved.toolModels.plan.modelId='b';assert.equal(cfg('plan').textModelId,'a');assert.equal(cfg('plan').reasoningEffort,'code');
    saved.models=saved.models.filter(m=>m.id!=='b');assert.equal(cfg('plan').textModelId,'a');
@@ -68,7 +68,7 @@ test('独立模拟接口验证同名模型、阶段参数、用量、部分失�
    saved.models[0].setsReasoning.cards='minimal';
    await steps.text(req,p,'cards','stage override cards',assets);
    assert.equal(calls.length,stageCount+1);assert.equal(calls.at(-1).body.reasoning_effort,'minimal');
-   saved.models[0].setsReasoning.cards='code';await steps.text(req,p,'cards','code override',assets);assert.equal(calls.at(-1).body.reasoning_effort,undefined);
+   saved.models[0].setsReasoning.cards='code';await steps.text(req,p,'cards','code override',assets);assert.equal(calls.at(-1).body.reasoning_effort,'low');
    saved.models[0].setsReasoning.cards='inherit';await steps.text(req,p,'cards','inherit override',assets);assert.equal(calls.at(-1).body.reasoning_effort,'high');
    const run=async(project,{textCall})=>{await textCall(cfg('plan'),'research',assets);return {status:'succeeded',key:researchKey(project),scope:'commerce-images',checkedAt:new Date().toISOString(),sources:[{url:'https://detail.1688.com/offer/123.html',imageFile:'mock.png',analysis:{relevant:true}}]};};
    await steps.research(req,p,run);const researched=calls.length;await steps.research(req,p,run);assert.equal(calls.length,researched);

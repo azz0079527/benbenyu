@@ -1838,3 +1838,11 @@ body:has(.plan-drawer:not([hidden])) #ai-analysis-notice {
 }
 
 .save-conflict-notice{margin:12px 0;padding:14px 18px;border:1px solid #e6bf79;border-radius:8px;background:#fff8e9;color:#64420e}.save-conflict-notice p{margin:6px 0 10px}.save-conflict-notice .row{flex-wrap:wrap;gap:8px}.save-conflict-help{font-size:13px;color:#79500d;margin:8px 0}.save-conflict-help button{font-size:inherit}.server-content-panel{margin-top:20px}.server-content-panel .server-content-difference p{margin:8px 0;line-height:1.6}
+
+/* 电商套图 · 创作结果分页 */
+#project-results .sets-pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 4px 12px;color:#536885;font-size:12px}
+#project-results .sets-pager div{display:flex;flex-wrap:wrap;gap:4px}
+#project-results .sets-pager button{min-width:28px;height:28px;padding:0 7px;border:1px solid #d7e2f1;border-radius:7px;background:white;color:#294568;font:inherit;cursor:pointer}
+#project-results .sets-pager button:hover:not(:disabled){border-color:#326aff;color:#2455d5}
+#project-results .sets-pager button[aria-current=page]{background:#326aff;color:white;border-color:#326aff}
+#project-results .sets-pager button:disabled{opacity:.45;cursor:default}

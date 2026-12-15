@@ -1,6 +1,6 @@
+import {workspaceContext} from './helpers/workspace-context.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import {completedSetsWorkspace,nextSetsWorkspaceInput} from '../lib/completed-sets-workspace.mjs';
 const project={id:'p',kind:'sets',product:'旧商品',brief:'旧卖点',style:'旧视觉',material:'玻璃',assetIds:['a'],cards:[{id:'c',prompt:'旧提示词',selected:true,imgNum:2}],language:'无文案',mainRatio:'1:1',detailRatio:'3:4',freeTypes:[{typeId:'poster',count:2},{typeId:'custom',name:'旧商品专用设计'}],creativeStrategy:{theme:'旧主题'}};
@@ -21,16 +21,18 @@ test('进行中、失败、未生成、未生成全部选中图和生成后编�
  assert.equal(completedSetsWorkspace(project,jobs.slice(0,1),batches),false);
 });
 test('页面刷新换入空白企划并继续显示上一轮结果，普通切换不清空',async()=>{
- const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
- const navigate=source.slice(source.indexOf('async function refreshCompletedSetsProject('),source.indexOf('\nasync function withBusy'));
- const results=source.slice(source.indexOf('function resultsForProject(){'),source.indexOf('\n',source.indexOf('function resultsForProject(){')));
- const c=vm.createContext({structuredClone});
- vm.runInContext(`let state={projects:[{id:'old',kind:'sets',cards:[{}]}],jobs:[],batches:[]},draft=null,route='home',busy=false,pickerItems=null,names={sets:'电商套图'},analysisRuns=new Map(),planningProjects=new Set();let briefTab,planDrawerOpen,customMaterialOpen,filter,dirty,planningPending;const location={hash:'#sets/old'};let calls=0;async function save(){}async function refresh(){}function render(){}function historyReplace(){}async function api(){calls++;return {id:'blank',kind:'sets',product:'',cards:[],completedSetsSourceId:'old'};}function batchPanels(id){return id;}function analysisReturnProject(){return null;}function recentGeneratedProject(){return null;}`,c);
- vm.runInContext(source.slice(source.indexOf('function setsRestoredBatch(){'),source.indexOf('function resultsForProject(){'))+'\n'+navigate+'\n'+results,c);
- await vm.runInContext('navigate({refreshCompleted:true})',c);
- assert.equal(vm.runInContext('draft.id',c),'blank');assert.equal(vm.runInContext('resultsForProject()',c),'old');
+ const c=await workspaceContext({location:{hash:'#sets/old'},calls:[]});
+ vm.runInContext(`
+  state={projects:[{id:'old',kind:'sets',cards:[{}]}],jobs:[],batches:[]};
+  save=async()=>{};refresh=async()=>{};render=()=>{};historyReplace=()=>{};
+  api=async(url,method)=>{calls.push([url,method]);return {id:'blank',kind:'sets',product:'',cards:[],completedSetsSourceId:'old'};};
+  batchPanels=id=>id;
+ `,c);
+ await vm.runInContext('startWorkspace()',c);
+ assert.equal(vm.runInContext('draft.id',c),'blank');
+ assert.equal(vm.runInContext('resultsForProject()',c),'old');
  vm.runInContext("draft=null;state.jobs.push({projectId:'blank'});",c);
  await vm.runInContext('navigate()',c);
- assert.equal(vm.runInContext('draft.id',c),'old');assert.equal(vm.runInContext('calls',c),1);
- assert.ok(source.includes('await navigate({refreshCompleted:true})'));
+ assert.equal(vm.runInContext('draft.id',c),'old');
+ assert.deepEqual(structuredClone(c.calls),[['/api/projects/old/refresh-completed-sets','POST']]);
 });
