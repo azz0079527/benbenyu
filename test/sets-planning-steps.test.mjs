@@ -8,7 +8,6 @@ import {EventEmitter} from 'node:events';
 import {openStore} from '../lib/store.mjs';
 import {createManagement} from '../lib/management.mjs';
 import {createSetsPlanningSteps} from '../lib/sets-planning-steps.mjs';
-import {researchKey} from '../lib/web-research.mjs';
 
 async function fixture(){
  const raw=openStore(await mkdtemp(path.join(tmpdir(),'sets-graft-'))),context=new AsyncLocalStorage();
@@ -22,32 +21,31 @@ async function fixture(){
  const req={actor:{id:'fixture'},url:'/api/projects/original-fixture/plan',method:'POST'},res=new EventEmitter();res.statusCode=200;
  const ctx={req,textReservations:[]};
  const run=fn=>context.run(ctx,fn);
- const research=async(project,{textCall})=>{await textCall(cfg(),'read actual fixture image',[]);return {status:'succeeded',key:researchKey(project),scope:'commerce-images',checkedAt:new Date().toISOString(),sources:[{url:'https://detail.1688.com/offer/123.html',title:'外部参考',imageFile:'fixture.png',analysis:{relevant:true,observation:'建议留白'}}]};};
- return {raw,store,management,steps,p,req,res,ctx,run,research,get calls(){return calls;},set failWrite(v){failWrite=v;},set failSettle(v){failSettle=v;},set wait(v){wait=v;}};
+ return {raw,store,management,steps,p,req,res,ctx,run,get calls(){return calls;},set failWrite(v){failWrite=v;},set failSettle(v){failSettle=v;},set wait(v){wait=v;}};
 }
-test('原模块调研与策划步骤落盘消费，后续失败不退已完成步骤且重试不重复消费',async()=>{
+test('常规套图策划步骤落盘消费，后续失败不退已完成步骤且重试不重复消费',async()=>{
  const h=await fixture();try{await h.run(async()=>{
  const before=h.management.wallet('fixture').totalSpent;
- const r=await h.steps.research(h.req,h.p,h.research);assert.equal(r.status,'succeeded');
+ assert.equal(h.steps.research,undefined);
  await h.steps.text(h.req,h.p,'cards','same prompt',[],out=>out);
  await assert.rejects(h.steps.text(h.req,h.p,'marketing','later',[],()=>{throw Error('later failure');}),/later failure/);
- const saved=h.store.get('projects',h.p.id),paid=h.management.wallet('fixture').totalSpent;assert.equal(paid-before,6);assert.equal(saved.planningSteps.marketing,undefined);assert.equal(saved.setsConfirmation,h.p.setsConfirmation);
- const calls=h.calls;assert.deepEqual(await h.steps.research(h.req,h.p,h.research),r);await h.steps.text(h.req,h.p,'cards','same prompt',[]);assert.equal(h.calls,calls);assert.equal(h.management.wallet('fixture').totalSpent,paid);
+ const saved=h.store.get('projects',h.p.id),paid=h.management.wallet('fixture').totalSpent;assert.equal(paid-before,3);assert.equal(saved.planningSteps.marketing,undefined);assert.equal(saved.setsConfirmation,h.p.setsConfirmation);
+ const calls=h.calls;await h.steps.text(h.req,h.p,'cards','same prompt',[]);assert.equal(h.calls,calls);assert.equal(h.management.wallet('fixture').totalSpent,paid);
  assert.equal(h.management.wallet('fixture').reserved,0);
  });}finally{h.raw.close();}
 });
 for(const failure of ['failWrite','failSettle'])test('原模块 '+failure+' 事务回滚，无成功缓存、不消费',async()=>{
  const h=await fixture();try{await h.run(async()=>{const before=h.management.wallet('fixture').totalSpent;h[failure]=true;
- await assert.rejects(h.steps.research(h.req,h.p,h.research),/fixture/);assert.equal(h.store.get('projects',h.p.id).planningSteps,undefined);assert.equal(h.management.wallet('fixture').totalSpent,before);
- h[failure]=false;await h.steps.research(h.req,h.p,h.research);assert.equal(h.calls,2);assert.equal(h.management.wallet('fixture').totalSpent,before+3);
+ await assert.rejects(h.steps.text(h.req,h.p,'cards','same prompt',[]),/fixture/);assert.equal(h.store.get('projects',h.p.id).planningSteps,undefined);assert.equal(h.management.wallet('fixture').totalSpent,before);
+ h[failure]=false;await h.steps.text(h.req,h.p,'cards','same prompt',[]);assert.equal(h.calls,2);assert.equal(h.management.wallet('fixture').totalSpent,before+3);
  });}finally{h.raw.close();}
 });
-test('退款/失败缓存不命中，关闭研究不消费且不把历史结果当本轮事实',async()=>{
+test('退款/失败缓存不命中，旧开关不创建研究步骤',async()=>{
  const h=await fixture();try{await h.run(async()=>{
- await h.steps.research(h.req,h.p,h.research);let p=h.store.get('projects',h.p.id),r=h.raw.get('pointReservations',p.planningSteps.research.reservationId);h.raw.put('pointReservations',{...r,status:'refunded'});
- await h.steps.research(h.req,h.p,h.research);assert.equal(h.calls,2);
+ await h.steps.text(h.req,h.p,'cards','same prompt',[]);let p=h.store.get('projects',h.p.id),r=h.raw.get('pointReservations',p.planningSteps.cards.reservationId);h.raw.put('pointReservations',{...r,status:'refunded'});
+ await h.steps.text(h.req,h.p,'cards','same prompt',[]);assert.equal(h.calls,2);
  p=h.store.get('projects',h.p.id);h.store.put('projects',{...p,planningSteps:{...p.planningSteps,cards:{status:'failed',fingerprint:'bad',result:'rejected'}}});await h.steps.text(h.req,h.p,'cards','same prompt',[]);assert.equal(h.calls,3);
- const before=h.calls;assert.equal((await h.steps.research(h.req,{...h.p,researchEnabled:false},()=>{throw Error('must not research');})).status,'disabled');assert.equal(h.calls,before);
+ assert.equal(p.planningSteps.research,undefined);
  });}finally{h.raw.close();}
 });
 test('浏览器断开不使进行中的付费子步骤退款；真实完成后落盘结算',async()=>{

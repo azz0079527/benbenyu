@@ -10,7 +10,6 @@ import {createManagement} from '../lib/management.mjs';
 import {createSetsPlanningSteps} from '../lib/sets-planning-steps.mjs';
 import {settings,textPlan} from '../lib/provider.mjs';
 import {toolSettings} from '../lib/tool-models.mjs';
-import {researchKey} from '../lib/web-research.mjs';
 
 test('独立模拟接口验证同名模型、阶段参数、用量、部分失败重试和缓存变更',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'sets-model-alignment-'));
@@ -70,12 +69,8 @@ test('独立模拟接口验证同名模型、阶段参数、用量、部分失�
    assert.equal(calls.length,stageCount+1);assert.equal(calls.at(-1).body.reasoning_effort,'minimal');
    saved.models[0].setsReasoning.cards='code';await steps.text(req,p,'cards','code override',assets);assert.equal(calls.at(-1).body.reasoning_effort,'low');
    saved.models[0].setsReasoning.cards='inherit';await steps.text(req,p,'cards','inherit override',assets);assert.equal(calls.at(-1).body.reasoning_effort,'high');
-   const run=async(project,{textCall})=>{await textCall(cfg('plan'),'research',assets);return {status:'succeeded',key:researchKey(project),scope:'commerce-images',checkedAt:new Date().toISOString(),sources:[{url:'https://detail.1688.com/offer/123.html',imageFile:'mock.png',analysis:{relevant:true}}]};};
-   await steps.research(req,p,run);const researched=calls.length;await steps.research(req,p,run);assert.equal(calls.length,researched);
-   saved.toolModels.research.maxOutputTokens=52;await steps.research(req,p,run);assert.equal(calls.length,researched+1);assert.equal(calls.at(-1).body.max_tokens,52);
-   saved.models[0].reasoningEffort='medium';await steps.research(req,p,run);assert.equal(calls.length,researched+2);
-   const rejected=async(project,{textCall})=>{await textCall(cfg('plan'),'rejected',assets);return {status:'failed',error:'no relevant cases'};};
-   await steps.research(req,p,rejected,{force:true});assert.ok(store.list('pointReservations').some(r=>r.failure?.message==='no relevant cases'&&r.status==='refunded'));
+   assert.equal(steps.research,undefined);
+   assert.ok(!calls.some(c=>c.body.max_tokens===51));
    assert.equal(management.wallet('u').reserved,0);
   });
  }finally{

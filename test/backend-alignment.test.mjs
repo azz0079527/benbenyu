@@ -10,7 +10,6 @@ import {createManagement} from '../lib/management.mjs';
 import {createSetsPlanningSteps} from '../lib/sets-planning-steps.mjs';
 import {settings,textPlan} from '../lib/provider.mjs';
 import {toolSettings} from '../lib/tool-models.mjs';
-import {researchKey} from '../lib/web-research.mjs';
 
 test('独立模拟接口验证同名模型、阶段参数、用量、部分失败重试和缓存变更',async()=>{
  const dir=await mkdtemp(path.join(tmpdir(),'sets-model-alignment-'));
@@ -58,12 +57,8 @@ test('独立模拟接口验证同名模型、阶段参数、用量、部分失�
    saved.textServiceEnabled=false;const count=calls.length;await assert.rejects(steps.text(req,p,'cards','closed',assets),/关闭/);assert.equal(calls.length,count);saved.textServiceEnabled=true;
    saved.models[1].enabled=false;saved.toolModels.plan.modelId='b';assert.equal(cfg('plan').textModelId,'a');assert.equal(cfg('plan').reasoningEffort,'code');
    saved.models=saved.models.filter(m=>m.id!=='b');assert.equal(cfg('plan').textModelId,'a');
-   const run=async(project,{textCall})=>{await textCall(cfg('plan'),'research',assets);return {status:'succeeded',key:researchKey(project),scope:'commerce-images',checkedAt:new Date().toISOString(),sources:[{url:'https://detail.1688.com/offer/123.html',imageFile:'mock.png',analysis:{relevant:true}}]};};
-   await steps.research(req,p,run);const researched=calls.length;await steps.research(req,p,run);assert.equal(calls.length,researched);
-   saved.toolModels.research.maxOutputTokens=52;await steps.research(req,p,run);assert.equal(calls.length,researched+1);assert.equal(calls.at(-1).body.max_tokens,52);
-   saved.models[0].reasoningEffort='high';await steps.research(req,p,run);assert.equal(calls.length,researched+2);
-   const rejected=async(project,{textCall})=>{await textCall(cfg('plan'),'rejected',assets);return {status:'failed',error:'no relevant cases'};};
-   await steps.research(req,p,rejected,{force:true});assert.ok(store.list('pointReservations').some(r=>r.failure?.message==='no relevant cases'&&r.status==='refunded'));
+   assert.equal(steps.research,undefined);
+   assert.ok(!calls.some(c=>c.body.max_tokens===51));
    assert.equal(management.wallet('u').reserved,0);
   });
  }finally{

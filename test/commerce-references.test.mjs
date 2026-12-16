@@ -41,15 +41,28 @@ test('JD listing binds each image to its product, and analysis preserves numbere
  assert.throws(()=>normalizeCommerceAnalysis({items:[analysis(1),analysis(1)]},items.concat(items)));
 });
 
-test('links are validated and extra analysis is priced only without a valid visual cache',()=>{
+test('regular sets ignore legacy links, never fetch and never price research',async()=>{
  const config={ratios:['1:1']};
  assert.equal(galleryFields({researchLinks:page},{},config).researchLinks,page);
  for(const researchLinks of ['https://baike.baidu.com/item/1',Array(4).fill(page).join('\n')])assert.throws(()=>galleryFields({researchLinks},{},config));
- const p={kind:'sets',mode:'live',product:'香槟杯',mainCount:1,researchLinks:page},settings={textReady:true},assets=[{mime:'image/png'}],quote=()=>({cost:5});
+ const p={kind:'sets',mode:'live',product:'香槟杯',mainCount:1,detailCount:0,researchLinks:page},settings={textReady:true},assets=[{mime:'image/png'}],quote=()=>({cost:5});
  const estimate=x=>estimatePlan(x,settings,assets,quote);
- assert.equal(estimate(p).researchCalls,1);assert.equal(estimate({...p,researchEnabled:false}).researchCalls,0);
- const webResearch={status:'succeeded',scope:'commerce-images',key:researchKey(p),checkedAt:new Date().toISOString(),sources:[{url:product,imageFile:'a.jpg',analysis:{relevant:true}}]};
- assert.equal(estimate({...p,webResearch}).researchCalls,0);
- assert.equal(estimate({...p,product:'另一个商品',webResearch}).researchCalls,1);
- assert.equal(estimate({...p,webResearch:{...webResearch,checkedAt:'2020-01-01'}}).researchCalls,1);
+ const legacy={...p,researchEnabled:true,webResearch:{status:'succeeded',scope:'commerce-images',key:researchKey(p),checkedAt:new Date().toISOString(),sources:[{url:product,imageFile:'a.jpg',analysis:{relevant:true,takeaway:'旧案例内容'}}]}};
+ const fields=galleryFields({...legacy,researchLinks:'not a URL'},legacy,config);
+ assert.equal(fields.researchEnabled,false);assert.equal(fields.researchLinks,'');
+ assert.equal(estimate(legacy).researchCalls,0);
+ assert.deepEqual(estimate(legacy),estimate({...p,researchEnabled:false}));
+ let requests=0;
+ for(const project of [p,legacy]){
+  assert.deepEqual(await searchVisualReferences(project,{fetcher:async()=>{requests++;}}),{status:'disabled',sources:[]});
+  assert.equal(researchGuidance(project),'');
+ }
+ assert.equal(requests,0);
+ const {galleryPrompt}=await import('../lib/gallery.mjs');
+ const {planningSources}=await import('../lib/sets-copy.mjs');
+ assert.ok(!('visualResearch' in planningSources(legacy)));
+ for(const setsCopyWorkflow of [false,true]){
+  const prompt=galleryPrompt({...legacy,setsCopyWorkflow,assetIds:['a'],brief:'杯身',planningMode:'smart',count:1});
+  assert.doesNotMatch(prompt,/旧案例内容|visualResearch|研究摘要|电商案例参考|历史检索/);
+ }
 });

@@ -29,7 +29,8 @@ test('support constraints supplement execution without rewriting the card or req
  for(const requirement of ['烟身须平直、呈圆柱','滤嘴不扭转、不变形、不与烟身错位','结构分界清楚','不与玻璃或其他承托面融成一块','不得为了构图、透视或装饰','写进提示词不等于成图已经合格'])assert.ok(out.prompt.includes(requirement));
  const noProps=compileImageExecution(p,c).prompt;
  assert.match(noProps,/仅适用于本卡已有的物体和动作，不新增道具或使用动作/);
- assert.match(noProps,/若本卡包含香烟/);
+ assert.match(noProps,/默认不画香烟/);
+ assert.doesNotMatch(noProps,/烟灰缸|滤嘴|烟槽/);
  assert.deepEqual({p,card},before);
 });
 

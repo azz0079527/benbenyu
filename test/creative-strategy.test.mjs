@@ -61,10 +61,10 @@ test('简报标题格式和换行兼容，过滤后仍保留后续资料和原�
  assert.match(mothers,/家庭消费中的重要购买决策者/);
  assert.doesNotMatch(mothers,/主人群互斥|同一套素材的主人群/);
 });
-test('AI suggestions and external cases remain inspiration, user preferences stay explicit',()=>{
+test('AI suggestions remain inspiration and stored external cases are ignored, user preferences stay explicit',()=>{
  const sources=strategySources({...p,webResearch:{scope:'commerce-images',status:'succeeded',sources:[{analysis:{takeaway:'可参考双杯'}}]}});
  assert.equal(sources.find(s=>s.text==='喜欢餐桌搭配的人').kind,'inspiration');
- assert.equal(sources.find(s=>s.id==='case-1').kind,'external-inspiration');assert.equal(sources.find(s=>s.id==='preference').kind,'explicit-preference');assert.equal(sources.find(s=>s.id==='image-2').kind,'parameter-image');
+ assert.ok(!sources.some(s=>s.id==='case-1'||s.text==='可参考双杯'));assert.equal(sources.find(s=>s.id==='preference').kind,'explicit-preference');assert.equal(sources.find(s=>s.id==='image-2').kind,'parameter-image');
  assert.match(strategyPlanningPrompt(p),/不能只换颜色或措辞/);assert.match(galleryPrompt(p),/creativeStrategy/);
 });
 test('new planning requires strategy comparison, validates sources and refuses missing or duplicated choices',()=>{
@@ -94,7 +94,7 @@ test('new planning requires strategy comparison, validates sources and refuses m
  seven.uncertainties=Array.from({length:7},(_,i)=>'待核对事项 '+(i+1));
  assert.deepEqual(normalizeCreativeStrategy(seven,p).uncertainties,seven.uncertainties);
  assert.equal(normalizeCreativeStrategy(null,p),null);
- const inspirationOnly=strategyFixture();inspirationOnly.directions[0].basis=['brief-7'];assert.throws(()=>normalizeCreativeStrategy(inspirationOnly,p),/只引用了建议、外部案例或偏好，缺少商品依据/);
+ const inspirationOnly=strategyFixture();inspirationOnly.directions[0].basis=['brief-7'];assert.throws(()=>normalizeCreativeStrategy(inspirationOnly,p),/只引用了建议或偏好，缺少商品依据/);
  const mismatch=response();mismatch.globalVisualDirection='传播主题：旧主题\n\n创意概念：简洁画面';const aligned=structuredPlan(mismatch,p,config,{requireStrategy:true});assert.match(aligned.globalVisualDirection,/传播主题：测试主题/);assert.doesNotMatch(aligned.globalVisualDirection,/旧主题/);
 });
 test('strategy survives reviews and batch snapshots, but changed input and new exploration cannot silently reuse it',()=>{

@@ -18,7 +18,7 @@ import {editingFields,editingBatch} from './lib/aiediting.mjs';
 import {createSetsLab,labGate,labExecution} from './lib/sets-lab.mjs';
 import {assessLabDimensions} from './lib/sets-lab-dimensions.mjs';
 import {manualStyle,savedDirectionSelection} from './public/visual-directions.js';
-import {generateVisualDirections,checkVisualDirectionReady} from './lib/visual-directions.mjs';
+import {generateVisualDirections,checkVisualDirectionReady,visualDirectionFeature} from './lib/visual-directions.mjs';
 import {markSetsDownstreamForReview,selectedSetsStrategy,setsStrategyKey,upgradeLegacySetsStrategy} from './lib/sets-strategy-selection.mjs';
 import {setsPlanningProject} from './lib/sets-planning-strategy.mjs';
 import {audienceOutputGuidance,containsPurchaseAudienceLabel,normalizePurchaseAudience,purchaseAudienceOptions} from './lib/purchase-audience-input.mjs';
@@ -197,7 +197,7 @@ function validateDraft(b,previous={}){
   const material=Object.hasOwn(b,'material')?normalizeMaterial(b.material):previous.material||'';
   const temperatureRange=String(Object.hasOwn(b,'temperatureRange')?b.temperatureRange??'':previous.temperatureRange||'').replace(/[\r\n\t]/g,' ').trim().slice(0,120);
   b={...b,brief:syncTemperatureBrief(syncMaterialBrief(text(b.brief),material,previous.material,{includeMaterialInSellingPoints:!isSets}),temperatureRange,previous.temperatureRange)};
-  previous={...previous,material,temperatureRange,...galleryFields(b,previous,config),...clothingFields(b,previous,k=>find('assets',k)),...replicaFields(b,previous,k=>store.get('assets',k)),...smartFields(b,previous,k=>store.get('assets',k)),...anyeditFields(b,previous,k=>store.get('assets',k)),...retouchFields(b,previous,k=>store.get('assets',k)),...highlightsFields(b,previous,k=>store.get('assets',k)),...closeupFields(b,previous,k=>store.get('assets',k)),...whitebgFields(b,previous,k=>store.get('assets',k)),...editingFields(b,previous,k=>store.get('assets',k))};
+  previous={...previous,material,temperatureRange,...galleryFields(b.kind||previous.kind?b:{...b,kind:'sets'},previous,config),...clothingFields(b,previous,k=>find('assets',k)),...replicaFields(b,previous,k=>store.get('assets',k)),...smartFields(b,previous,k=>store.get('assets',k)),...anyeditFields(b,previous,k=>store.get('assets',k)),...retouchFields(b,previous,k=>store.get('assets',k)),...highlightsFields(b,previous,k=>store.get('assets',k)),...closeupFields(b,previous,k=>store.get('assets',k)),...whitebgFields(b,previous,k=>store.get('assets',k)),...editingFields(b,previous,k=>store.get('assets',k))};
   const market=config.markets[b.market]?b.market:'中国大陆';
   const platforms=config.markets[market];
   const platform=platforms.includes(b.platform)?b.platform:platforms[0];
@@ -407,7 +407,17 @@ function enqueue(project,b){
   const {batch,jobs}=snapshotBatch(project.kind==='sets'?{...project,setsCopyWorkflow:true}:project,cards,cfg());store.transaction(()=>{management.requireImageBalance(jobs);if(project.kind==='sets'&&(b.lockSelectedCopy||b.saveReviewedCopy||cards.some(c=>c.outputKind==='main')))store.put('projects',{...project,cards:project.cards.map(c=>cards.some(x=>x.id===c.id&&x.outputKind==='main')?{...c,imageConfirmed:false,imageConfirmedAt:'',confirmedJobId:''}:c),updatedAt:now()});store.put('batches',batch);jobs.forEach(j=>store.put('jobs',j));});return {batchId:batch.id,jobs};
 }
 async function body(req){let len=0;const chunks=[];for await(const b of req){len+=b.length;if(len>16*1024*1024)fail(413,'请求过大，单张图片最多 10MB。');chunks.push(b);}try{return JSON.parse(Buffer.concat(chunks).toString()||'{}');}catch{fail(400,'请求数据格式错误。');}}
-function json(res,status,value){if(res.auditRequest&&status<400)res.auditRequest.resultSummary={resourceId:value.user?.id||value.id||value.batchId,resourceName:value.user?.name||value.product||value.name};res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
+function json(res,status,value){if(res.auditRequest&&status<400)res.auditRequest.resultSummary={resourceId:value.user?.id||value.id||value.batchId,resourceName:value.user?.name||value.product||value.name};if(res.destroyed||res.writableEnded)return;
+ if(res.planningPreviewStarted){res.end(JSON.stringify({type:'result',status,value})+'\n');return;}
+ res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));}
+function writePlanningPreview(res,text){
+ if(res.destroyed||res.writableEnded||res.writableLength>128*1024)return;
+ if(!res.planningPreviewStarted){
+  res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no'});
+  res.planningPreviewStarted=true;
+ }
+ res.write(JSON.stringify({type:'delta',text})+'\n');
+}
 const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 for(const stored of store.list('projects')){
   const p=stored.kind==='sets'?upgradeLegacySetsStrategy(stored):stored;
@@ -436,6 +446,11 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     if(await auth.handle(req,res,p,body,json))return;
     if((p.startsWith('/api/')||p.startsWith('/files/'))&&!req.actor)fail(401,'请先登录。');
     if(p==='/api/settings'&&req.method!=='GET'&&req.actor.role!=='admin')fail(403,'模型接口由管理员统一配置。');
+    if(req.method==='GET'&&p==='/api/account/visual-estimate'){
+      const model=cfg('visual').textModel;
+      const {cost}=management.quote(visualDirectionFeature,{model,resolution:'text'});
+      return json(res,200,{model,cost});
+    }
     if(req.method==='POST'&&p==='/api/account/generation-estimate'){
       const b=await body(req),previous=b.id?find('projects',b.id):{};
       const project=validateDraft(b,previous);
@@ -446,7 +461,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       const b=await body(req);if(!['sets','aplus','single','clothing','video'].includes(b.kind))fail(400,'当前模块不支持策划估价。');
       const project=validateDraft(b,b.id?store.get('projects',b.id)||{}:{});
       if(cfg().modelEntries)project.globalImageModel=selectModel(cfg().modelEntries,'image',project.globalImageModel)?.model||'';
-      if(project.kind==='sets')Object.assign(project,{researchEnabled:false,visualReviewEnabled:false});
+      if(project.kind==='sets')project.visualReviewEnabled=false;
       return json(res,200,estimatePlan(project,{...cfg(),...publicSettings(cfg())},project.assetIds.map(k=>find('assets',k)),management.quote));
     }
     if(await setsLab.handle(req,res,p))return;
@@ -723,7 +738,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
     const researchImageMatch=p.match(/^\/api\/projects\/([^/]+)\/research-image\/(\d+)$/);
     if(req.method==='GET'&&researchImageMatch){
       const project=find('projects',researchImageMatch[1]),source=project.webResearch?.sources?.[Number(researchImageMatch[2])];
-      if(!source?.imageFile||! /^[a-f0-9-]{36}\.(?:png|jpg|webp)$/.test(source.imageFile))fail(404,'参考图片不存在。');
+      if(project.kind==='sets'||!source?.imageFile||! /^[a-f0-9-]{36}\.(?:png|jpg|webp)$/.test(source.imageFile))fail(404,'参考图片不存在。');
       const bytes=await readFile(path.join(DATA,'research',source.imageFile));res.writeHead(200,{'Content-Type':source.mime,'Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'});res.end(bytes);return;
     }
     const pm=p.match(/^\/api\/projects\/([^/]+)(?:\/(plan|explore|analyze|strategy|select-strategy|visual|generate|export|leave|recommend-skus|rewrite-sku-task|review-marketing|refresh-completed-sets|lock-copy|confirm-main|confirm-mains|confirm-copy-conflict))?$/);
@@ -975,7 +990,10 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
             strategy:planningProject.preparedCreativeStrategy,sku:project.skus
           };
           plan=await setsPlanning.text(req,project,'cards',galleryPrompt(planningProject,batch),refs,
-            out=>combinedSetsPlan(out,planningProject,config,batch),{cacheContext});
+            out=>combinedSetsPlan(out,planningProject,config,batch),{
+              cacheContext,
+              onStreamText:req.headers.accept==='application/x-ndjson'?chunk=>writePlanningPreview(res,chunk):undefined
+            });
           const reservationId=find('projects',project.id).planningSteps.cards.reservationId;
           plan={...plan,
             setsPhotography:{...plan.setsPhotography,planReservationId:reservationId},
@@ -1210,7 +1228,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
       res.setHeader('Cache-Control',asset.cacheControl);res.setHeader('Content-Type',MIME[extension]);res.end(content);return;
     }
     fail(404,'页面或接口不存在。');
-  }catch(e){if(e.status===429&&e.retryAfter&&!res.headersSent)res.setHeader('Retry-After',String(e.retryAfter));requestSucceeded=false;for(const reservationId of requestContext.getStore()?.textReservations||[])management.recordFailure(reservationId,e);if(planningProjectId){const p=store.get('projects',planningProjectId);if(p?.planningStatus==='running')store.put('projects',{...p,workspaceClosed:false,planningStatus:'failed',planningError:text(e.message,800)});}if(!res.headersSent)json(res,e.status||500,{
+  }catch(e){if(e.status===429&&e.retryAfter&&!res.headersSent)res.setHeader('Retry-After',String(e.retryAfter));requestSucceeded=false;for(const reservationId of requestContext.getStore()?.textReservations||[])management.recordFailure(reservationId,e);if(planningProjectId){const p=store.get('projects',planningProjectId);if(p?.planningStatus==='running')store.put('projects',{...p,workspaceClosed:false,planningStatus:'failed',planningError:text(e.message,800)});}if(!res.headersSent||res.planningPreviewStarted)json(res,e.status||500,{
   error:e.status?e.message:text(e.message,800),
   ...(e.code==='SETS_COPY_NOT_READY'?{code:e.code,validation:e.validation}:{}),
   ...(e.retainedStrategy&&e.project?{retainedStrategy:true,project:e.project}:{}),

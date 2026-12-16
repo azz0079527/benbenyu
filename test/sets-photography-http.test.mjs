@@ -15,7 +15,8 @@ test('local mock HTTP workflow caches photography, retains ids on replan, and se
  let rejectReview=true;
  const model=createServer(async(req,res)=>{
   try{let raw='';for await(const b of req)raw+=b;res.setHeader('Content-Type','application/json');
-   if(req.url.includes('/images/')){images.push(raw);res.end(JSON.stringify({data:[{b64_json:png}]}));return;}
+   if(req.url.includes('/images/')){const payload=new Response(raw,{headers:{'content-type':req.headers['content-type']}});
+    images.push(req.headers['content-type'].includes('multipart')?(await payload.formData()).get('prompt'):(await payload.json()).prompt);res.end(JSON.stringify({data:[{b64_json:png}]}));return;}
    const body=JSON.parse(raw),prompt=body.messages.find(m=>m.role==='user').content.find(c=>c.type==='text').text;
    let result;
    if(prompt.includes('本次只生成电商套图策略文案')){calls.push('strategy');result={creativeStrategy:purchaseStrategyFixture()};}
@@ -135,6 +136,9 @@ test('local mock HTTP workflow caches photography, retains ids on replan, and se
  assert.deepEqual(update.delta.jobs.rows.map(j=>j.id).sort(),full.jobs.map(j=>j.id).sort());
  assert.equal(update.delta.jobs.rows.length,4);
  assert.equal(update.delta.batches.rows[0].counts.succeeded,4);
+ // Multipart form fields use CRLF on the wire. Compare all other characters.
+ const normalize=value=>value.replaceAll('\r\n','\n');
+ assert.deepEqual(images.map(normalize).sort(),result.jobs.map(j=>normalize(j.prompt)).sort());
  assert.equal(images.length,4);assert.ok(images.every(s=>s.includes('本图固定拍摄说明')));
  const path='/api/projects/'+p.id;
  p=await api(path,'PUT',{...p,planningMode:'free',freeTypes:[{typeId:'poster',count:1}]});

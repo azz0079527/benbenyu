@@ -114,6 +114,17 @@ function mountBackToTop() {
 
  function syncButton() {
   button.hidden = target().scrollTop < 160;
+  if (button.hidden) return;
+
+  // Measure the fixed position before translation, so scrolling back restores it.
+  const top = button.offsetTop;
+  let lift = 0;
+  for (const controls of app.querySelectorAll('#project-results .sets-pager > div')) {
+   const rect = controls.getBoundingClientRect();
+   if (rect.right <= button.offsetLeft || rect.bottom <= top) continue;
+   lift = Math.max(lift, top + button.offsetHeight + 12 - rect.top);
+  }
+  button.style.translate = lift ? `0 -${lift}px` : '';
  }
 
  document.addEventListener('scroll', event => {

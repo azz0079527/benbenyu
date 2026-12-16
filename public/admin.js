@@ -1,7 +1,7 @@
 import {renderProvider} from '/provider-admin.js';
 import {renderMembershipAdmin} from '/memberships-admin.js';
 import {requireLogin} from '/auth.js';
-import {renderPricing} from '/management.js?v=model-matrix-20261112';
+import {renderPricing} from '/management.js?v=model-selector-20261216';
 import {openShop} from '/shop.js';
 import {renderCosts,numberedPagination} from '/costs.js';
 await requireLogin();

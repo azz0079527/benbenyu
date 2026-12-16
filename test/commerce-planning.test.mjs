@@ -20,7 +20,7 @@ test('商品理解、策划、推荐、重写、探索检查和实际生图共�
  const p=project();Object.assign(p,presetPlan(p,config));
  assert.match(productBriefPrompt(p),/可见特色、合理建议与待确认/);
  const prompts=[galleryPrompt(p),skuRecommendationPrompt(p),skuRewritePrompt(p,p.cards[0]),explorationReviewPrompt(p,{cards:p.cards,globalVisualDirection:'自然'})];
- for(const s of prompts){assert.match(s,/未实际联网不得声称已搜索/);assert.match(s,/以约375px展示宽度/);assert.match(s,/不建立“某卖点必用某构图”的固定映射/);assert.match(s,/不擅自选值/);}
+ for(const s of prompts){assert.doesNotMatch(s,/联网|电商案例参考|历史检索/);assert.match(s,/以约375px展示宽度/);assert.match(s,/不建立“某卖点必用某构图”的固定映射/);assert.match(s,/不擅自选值/);}
  assert.match(galleryPrompt(p),/调性、质感、布光、色彩、字体、构图六方面/);
  assert.doesNotMatch(skuRewritePrompt(p,p.cards[0]),/最终仍输出传播主题/);
  const jobs=snapshotBatch(p,p.cards,{}).jobs;for(const j of jobs){assert.match(j.prompt,/手机端清晰可读/);assert.doesNotMatch(j.prompt,/最终仍输出传播主题/);assert.ok(j.prompt.startsWith('生成一张'));assert.equal(j.execution.includesSharedPlan,false);}

@@ -1,3 +1,4 @@
+import {confirmReason,mockPlanning} from './helpers/billing-planning.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -47,6 +48,7 @@ test('实验版：隔离、事实边界、分步结算缓存、锁字、主图�
  const mock=http.createServer(async(req,res)=>{
   let raw='';for await(const b of req)raw+=b;res.setHeader('Content-Type','application/json');
   if(req.url.includes('chat/completions')){textCalls++;const prompt=JSON.parse(raw).messages[1].content[0].text;prompts.push(prompt);
+   if(prompt.includes('本次只生成电商套图策略文案')||prompt.includes('固定任务槽位：'))return mockPlanning(raw,res);
    if(prompt.startsWith('按顺序')&&failCards){res.writeHead(503);res.end('{}');return;}
    const out=prompt.startsWith('按顺序')?{globalVisualDirection:'自然清晰',cards:[{description:'主图主题',lockedCopy:{headline:'树皮纹啤酒杯',sellingLine:'',paramText:''}},{description:'参数排版',lockedCopy:{headline:'规格参数',sellingLine:'',paramText:confirmedCapacity+'；尺寸为手工测量，以实物为准'}}]}:{direction:'购买旅程',journey:'认识到了解',materials:'商品图'};
    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(out)}}]}));
@@ -63,7 +65,7 @@ test('实验版：隔离、事实边界、分步结算缓存、锁字、主图�
   const asset=await call('/api/assets','POST',{name:'cup.png',data:'data:image/png;base64,'+png},201);
   const spec=await call('/api/assets','POST',{name:'spec.png',data:'data:image/png;base64,'+Buffer.concat([Buffer.from(png,'base64'),Buffer.from('spec')]).toString('base64')},201);
   const settings={product:'啤酒杯',assetIds:[asset.id,spec.id],assetPurposes:{[spec.id]:'spec'},planningMode:'free',freeTypes:[{typeId:'poster',count:1},{typeId:'specs',count:1}],researchEnabled:false,visualReviewEnabled:false,mode:'live',platform:'抖音电商'};
-  let original=await call('/api/projects','POST',{...settings,kind:'sets',executionMode:'auto',textMode:'demo'},201);
+  let original=await call('/api/projects','POST',{...settings,kind:'sets',executionMode:'auto',textMode:'demo',language:'无文案',evidenceSellingPoints:'杯身透明',brief:'2. 核心卖点\n杯身透明'},201);
   const baseline=JSON.stringify(original);
   let p=await call('/api/sets-lab/projects','POST',{...settings,kind:'setsLab',setsConfirmation:'容量500ml',brief:'推测食品级999小时',material:'玻璃',temperatureRange:'0~60℃'},201);
   const url='/api/sets-lab/projects/'+p.id;
@@ -115,7 +117,10 @@ test('实验版：隔离、事实边界、分步结算缓存、锁字、主图�
   p=await call(url);p.setsConfirmation='容量600ml';p=await call(url,'PUT',p);assert.equal(p.cards[0].copyLocked,false);assert.equal(p.cards[0].imageConfirmed,false);
   confirmedCapacity='600ml';p=await call(url+'/plan','POST',{});assert.equal(textCalls,5);
   assert.equal(JSON.stringify((await call('/api/state')).projects.find(x=>x.id===original.id)),baseline);
+  original=await confirmReason(call,original);
   original=await call('/api/projects/'+original.id+'/plan','POST',{});assert.equal(original.kind,'sets');
+  assert.equal((await call('/api/state')).jobs.filter(j=>j.projectId===original.id).length,0);
+  await call('/api/projects/'+original.id+'/generate','POST',{updatedAt:original.updatedAt,cardIds:original.cards.map(c=>c.id)},202);
   const originalJobs=(await call('/api/state')).jobs.filter(j=>j.projectId===original.id);assert.equal(originalJobs.length,2);assert.equal(original.executionMode,'auto');
   const originalDone=await waitJobs(originalJobs[0].batchId);
   assert.ok(originalDone.every(j=>j.status==='succeeded'&&!j.dimensionCheck));

@@ -492,6 +492,7 @@ dialog:has(.image-workspace){width:calc(100vw - 48px);max-width:1880px;height:ca
 .planning-progress li.done{color:#53717a}.planning-progress li.current{color:#0084a4;font-weight:600}
 .planning-progress dl{margin:0;padding-top:12px;border-top:1px solid #dcecf0;font-size:12px;display:grid;gap:8px}
 .planning-progress dl>div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px}.planning-progress dt{color:#647d85}.planning-progress dd{margin:0;overflow-wrap:anywhere;max-height:90px;overflow:auto}
+.planning-stream-preview{max-height:185px;overflow:auto;overscroll-behavior:contain;margin:0 0 12px;padding:10px;border:1px solid #cce7ee;border-radius:8px;background:#fff;color:#183c48;font:12px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .planning-progress p{font-size:12px;line-height:1.6;color:#647d85;margin:12px 0 0}
 
 /* Compact planning tasks with independent detail panels. */
@@ -1698,9 +1699,22 @@ select:not([multiple], [size]:not([size="1"])) option:disabled {
 }
 
 /* Keep analysis progress away from open drawer headers and close controls. */
-body:has(.plan-drawer:not([hidden])) #ai-analysis-notice {
+body:has(.plan-drawer:not([hidden])) > #ai-analysis-notice {
   top: auto;
   bottom: max(24px, calc(env(safe-area-inset-bottom) + 16px));
+}
+
+.results-panel > #ai-analysis-notice {
+  position: static;
+  transform: none;
+  z-index: auto;
+  flex: none;
+  width: fit-content;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 8px 12px;
+  box-shadow: none;
+  font-size: 13px;
 }
 
 /* Native check controls must not inherit text-field dimensions or focus shadows. */
@@ -1813,7 +1827,9 @@ body:has(.plan-drawer:not([hidden])) #ai-analysis-notice {
 
 .planning-readonly{margin:0 0 18px;padding:16px;border:1px solid #d8e0eb;border-radius:8px;background:#f8fafc}.planning-readonly article{border-top:1px solid #d8e0eb;padding-top:12px;margin-top:16px}.planning-readonly pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.65}.planning-readonly h4{margin:12px 0 4px}
 
-/* Strategy generation feedback is scoped to this operation only. */
+#app .sets-visual-loading { margin: 20px 0 16px; }
+#app .sets-visual-loading > button { margin-top: 12px; }
+#app .sets-visual-loading[hidden], #app .sets-visual-choices[hidden],
 #app .sets-strategy-options [hidden] { display: none !important; }
 #app .sets-strategy-loading-box {
  display: flex; align-items: center; gap: 10px;
@@ -1829,7 +1845,7 @@ body:has(.plan-drawer:not([hidden])) #ai-analysis-notice {
 }
 @keyframes strategy-loading-spin { to { transform: rotate(360deg); } }
 #app .sets-strategy-loading-help { margin: 12px 0; font-size: 12px; line-height: 20px; color: #656D80; }
-#app .sets-strategy-options button.is-strategy-generating:disabled {
+#app :is(.sets-strategy-options, .sets-visual-loading) button.is-strategy-generating:disabled {
  height: 40px; min-height: 40px; border-radius: 10px;
  background: #F5F7FB !important; border: 1px solid #E4E8EE !important;
  color: #656D80 !important; cursor: not-allowed; opacity: 1;
@@ -1865,3 +1881,11 @@ body:has(.plan-drawer:not([hidden])) #ai-analysis-notice {
     }
   }
 }
+
+.planning-submission{margin:0 0 16px;padding:12px 14px;border:1px solid var(--color-stroke);border-radius:10px;background:var(--color-page);color:var(--color-text);font-size:13px}
+.planning-submission summary{cursor:pointer;font-weight:600}
+.planning-submission dl{display:grid;gap:8px;margin:12px 0 0}
+.planning-submission dl>div{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}
+.planning-submission dt{color:var(--color-muted)}
+.planning-submission dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.planning-submission-details{margin-top:12px;padding-top:10px;border-top:1px solid var(--color-stroke)}

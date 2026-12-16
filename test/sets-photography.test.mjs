@@ -64,7 +64,7 @@ test('same tasks and notes pass to planning/execution; saved drafts and visual d
  assert.ok(out.prompt.includes(cards[0].prompt));assert.match(out.prompt,/本图固定拍摄说明/);assert.match(out.prompt,/光线从相机右侧斜上方照入/);
  assert.match(out.prompt,/必要道具":\[\]/);assert.match(out.prompt,/覆盖旧单图提示词、旧整套指导及视觉方向/);
  assert.equal(out.prompt.split('本图固定拍摄说明').length-1,1);assert.ok(out.prompt.endsWith(JSON.stringify(cards[0].lockedCopy)));
- assert.match(out.prompt,/保留酒液与气泡，一人手持/);assert.match(out.prompt,/烟身须平直、呈圆柱/);assert.match(out.prompt,/玻璃用光、本色与局部结构的执行优先级/);
+ assert.match(out.prompt,/保留酒液与气泡，一人手持/);assert.match(out.prompt,/默认不画香烟/);assert.doesNotMatch(out.prompt,/烟身须平直|烟灰缸/);assert.match(out.prompt,/玻璃用光、本色与局部结构的执行优先级/);
  assert.equal(out.execution.photographyKey,photographyExecutionFor(p,cards[0]).key);assert.deepEqual(p,before);
  await h.service.ensureTasks(h.req,p);await h.service.ensureTasks(h.req,h.get(),{mode:'plan'});
  assert.equal(h.calls.length,1,'existing and replan must reuse the same paid result');

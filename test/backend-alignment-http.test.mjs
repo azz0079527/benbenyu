@@ -51,7 +51,8 @@ test('普通套图真实HTTP流程使用两个模型接口，校验响应并复�
   await api('/api/settings/tools','POST',{tools});
   const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNeoAAAAASUVORK5CYII=';
   const asset=await api('/api/assets','POST',{name:'商品.png',data:'data:image/png;base64,'+png},201);
-  const p=await api('/api/projects','POST',{kind:'sets',product:'透明杯',brief:'1. 产品名称\n带把透明杯\n\n2. 核心卖点\n透亮杯身便于观察饮品\n\n3. 适用人群\n建议：喜爱雅致餐桌的待客人\n\n4. 期望场景\n建议：朋友小聚盛放果茶\n\n5. 具体参数\n容量：380 mL\n\n资料核对提醒\n尺寸读数不清\n\n6. 目标平台及平台风格\n移动端首屏使用淡紫色配色与居中构图',assetIds:[asset.id],textMode:'live',mode:'demo',researchEnabled:true,visualReviewEnabled:false,planningMode:'free',freeTypes:[{typeId:'white',count:1}],executionMode:'confirm'},201);
+  const p=await api('/api/projects','POST',{kind:'sets',product:'透明杯',brief:'1. 产品名称\n带把透明杯\n\n2. 核心卖点\n透亮杯身便于观察饮品\n\n3. 适用人群\n建议：喜爱雅致餐桌的待客人\n\n4. 期望场景\n建议：朋友小聚盛放果茶\n\n5. 具体参数\n容量：380 mL\n\n资料核对提醒\n尺寸读数不清\n\n6. 目标平台及平台风格\n移动端首屏使用淡紫色配色与居中构图',assetIds:[asset.id],textMode:'live',mode:'demo',researchEnabled:true,researchLinks:'invalid obsolete link',visualReviewEnabled:false,planningMode:'free',freeTypes:[{typeId:'white',count:1}],executionMode:'confirm'},201);
+  assert.equal(p.researchEnabled,false);assert.equal(p.researchLinks,'');
   const route='/api/projects/'+p.id;
   const prompt=tool=>JSON.stringify(calls.filter(c=>c.tool===tool).at(-1).body.messages);
   assert.equal(p.purchaseAudience,null);

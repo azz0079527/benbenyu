@@ -12,7 +12,8 @@ for(const [market,url,accepted] of cases)test(market+' '+url,async()=>{
  assert.equal(!!marketCommerceUrl(url,p),accepted);
  let requests=[];const fetcher=async u=>{requests.push(u);return new Response(u===url?'<script type="application/ld+json">'+JSON.stringify({'@type':'Product',name:'啤酒杯 Beer Mug',image:'https://cbu01.alicdn.com/a.jpg'})+'</script>':Buffer.concat([Buffer.from([255,216]),Buffer.alloc(1200)]));};
  const r=await searchVisualReferences(p,{fetcher,resolve:async()=>[{address:'23.1.2.3'}]});assert.equal(r.status,accepted?'collected':'failed');if(!accepted)assert.equal(requests.length,0);
- for(const kind of ['setsLab','sets']){if(accepted)assert.doesNotThrow(()=>galleryFields({...p,kind},{},{ratios:['1:1']}));else assert.throws(()=>galleryFields({...p,kind},{},{ratios:['1:1']}));}
+ if(accepted)assert.doesNotThrow(()=>galleryFields(p,{},{ratios:['1:1']}));else assert.throws(()=>galleryFields(p,{},{ratios:['1:1']}));
+ assert.equal(galleryFields({...p,kind:'sets'},{},{ratios:['1:1']}).researchLinks,'');
  rows.push({market,url,accepted,status:r.status,error:r.error||'',sources:r.sources.map(({_imageBytes,...s})=>s),requests});
 });
 test('大陆自动发现剔除跨市场链接，跟随跳转仍不得越市场',async()=>{
@@ -24,4 +25,4 @@ test('旧版与跨市场研究缓存均不可复用',()=>{
  const p={market:'中国大陆',product:'啤酒杯',platform:'抖音电商',researchLinks:''};const old=createHash('sha256').update(JSON.stringify([4,p.product,p.platform,p.market,''])).digest('hex').slice(0,24);assert.notEqual(old,researchKey(p));
  const webResearch={status:'succeeded',scope:'commerce-images',key:researchKey(p),checkedAt:new Date().toISOString(),sources:[{url:amazon,imageFile:'old.jpg',analysis:{relevant:true}}]};assert.equal(researchCacheValid({...p,webResearch}),false);assert.equal(researchCacheValid({...p,webResearch:{...webResearch,key:old}}),false);rows.push({case:'缓存作废',oldKey:old,newKey:researchKey(p),crossMarketReusable:false});
 });
-test.after(async()=>{await writeFile('D:/电商/APP/codex/4318市场自动发现-20261117/市场夹具.json',JSON.stringify(rows,null,2));});
+if(process.env.RESEARCH_MARKET_REPORT)test.after(()=>writeFile(process.env.RESEARCH_MARKET_REPORT,JSON.stringify(rows,null,2)));

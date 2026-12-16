@@ -1,5 +1,5 @@
 // Existing generation jobs may finish before the server reloads the new routes.
-const {connectManagement,openManagement,updateWallet}=await import('/management.js?v=model-matrix-20261112').catch(()=>({connectManagement(){},openManagement(){const toast=document.querySelector('#toast');if(toast){toast.textContent='用户管理更新中，当前图片任务完成后即可使用。';toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3500);}},updateWallet(){}}));
+const {connectManagement,openManagement,updateWallet}=await import('/management.js?v=model-selector-20261216').catch(()=>({connectManagement(){},openManagement(){const toast=document.querySelector('#toast');if(toast){toast.textContent='用户管理更新中，当前图片任务完成后即可使用。';toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),3500);}},updateWallet(){}}));
 const css=document.createElement('link');css.rel='stylesheet';css.href='/auth.css';document.head.append(css);
 let account;
 const isAdminPage=()=>document.body.classList.contains('admin-page');

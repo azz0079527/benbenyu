@@ -306,6 +306,16 @@ test('两个 4318 源码入口调用同一视觉方向链路，参数图不发�
   const spec=await api('/api/assets','POST',{name:'spec.png',data:'data:image/png;base64,'+specBytes.toString('base64')},201);
   const prices=(await api('/api/admin/overview')).prices;
   assert.equal(prices[visualDirectionFeature],null);
+  const visualQuote=()=>api('/api/account/visual-estimate');
+  const model='fixture-visual';
+  const help={feature:'text_help',model,resolution:'text',cost:15};
+  await api('/api/admin/prices','POST',{prices,rules:[help]});
+  assert.deepEqual(await visualQuote(),{model,cost:null});
+  for(const cost of [20,0]){
+    await api('/api/admin/prices','POST',{prices,rules:[help,{feature:visualDirectionFeature,model,resolution:'*',cost}]});
+    assert.deepEqual(await visualQuote(),{model,cost});
+  }
+  await api('/api/admin/prices','POST',{prices,rules:[]});
   for(const [kind,endpoint] of [['sets','/api/projects'],['setsLab','/api/sets-lab/projects']]){
     let p=await api(endpoint,'POST',{kind,product:'啤酒杯',brief:'2. 核心卖点\n杯体透明',textMode:'live',researchEnabled:false,assetIds:[product.id,spec.id],
       assetPurposes:{[product.id]:'product',[spec.id]:'spec'},setsConfirmation:'杯体透明'},201);

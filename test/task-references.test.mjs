@@ -19,7 +19,12 @@ test('完整策划、SKU重新分配与实际提交使用相同转换规则，�
  assert.equal(plan.cards[0].prompt,'参考图1、2、3展示三款');
  const cards=applySkuRecommendation(p,{items:[{id:p.cards[0].id,skuIds:['one','two','three'],description:'参考图1、3、5',prompt:'参考图1、3、5'}]});assert.equal(cards[0].prompt,'参考图1、2、3');
  const legacy={...p.cards[0],referenceNumbering:undefined,prompt:'参考图1、3、5',description:'旧方案',role:'旧方案'};
- const {jobs}=snapshotBatch(p,[legacy],{});assert.equal(jobs[0].task.prompt,'参考图1、2、3');assert.equal(legacy.prompt,'参考图1、3、5');assert.match(jobs[0].prompt,/不因构图或持握改变形态/);
+ const {jobs}=snapshotBatch(p,[legacy],{});assert.equal(jobs[0].task.prompt,'参考图1、2、3');assert.equal(legacy.prompt,'参考图1、3、5');
+ assert.deepEqual(jobs[0].assetIds,['a','b','c']);
+ assert.match(jobs[0].prompt,/参考图1、2、3/);
+ assert.doesNotMatch(jobs[0].prompt,/参考图1、3、5/);
+ assert.match(jobs[0].prompt,/高宽比例/);
+ assert.match(jobs[0].prompt,/持握[^。]*压扁拉长/);
  assert.match(galleryPrompt(p),/不要自行重排为逐图编号/);assert.match(galleryPrompt(p),/不把通用矩形框当默认识别/);
  assert.match(explorationReviewPrompt(p,plan),/不能把动作复杂化当作创新/);assert.equal(productFidelityGuidance({kind:'clothing'}),'');
 });

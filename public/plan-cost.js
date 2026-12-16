@@ -6,7 +6,7 @@ export function connectPlanCosts(getDraft){
   function draw(el,result){
     el.replaceChildren();
     const row=document.createElement('div'),hint=document.createElement('span'),price=document.createElement('span');row.className='plan-cost-row';
-    hint.textContent=result.quick?(result.direct?'基于出图类型，跳过 AI 策划直接生成':'载入预设方案，核对后提交'):result.direct?'基于出图类型，策划出图提示词并直接生成':'基于出图类型，策划提示词，确认后生成';price.append('预计消耗 ');
+    hint.textContent=result.quick?(result.direct?'基于出图类型，跳过 AI 策划直接生成':'载入预设方案，核对后提交'):result.direct?'基于出图类型，策划出图提示词并直接生成':'基于出图类型，策划提示词，确认后生成';price.append(getDraft()?.kind==='sets'?'策划及出图预计消耗 ':'预计消耗 ');
     const amount=document.createElement('b');amount.textContent=format(result.total);price.append(amount,' 积分');row.append(hint,price);el.append(row);
     if(result.empty||result.sample){
       const detail=document.createElement('small');
@@ -103,7 +103,7 @@ export function connectPlanCosts(getDraft){
     if(records.some(r=>!r.target.closest?.('.plan-cost,[data-action="analysis-monitor"],[data-action="visual-monitor"],#analysis-monitor-content')&&[...r.addedNodes,...r.removedNodes].some(node=>!node.classList?.contains('plan-cost'))))schedule();
   }).observe(root,{childList:true,subtree:true});
   root.addEventListener('input',schedule);root.addEventListener('change',schedule);schedule();
-  function refreshQuotes(){clearTimeout(retryTimer);if(quote)quote.refresh=true;invalidateGeneration();}
+  function refreshQuotes(){visual=null;clearTimeout(retryTimer);if(quote)quote.refresh=true;invalidateGeneration();}
   window.addEventListener('shelfie-generation-updated',invalidateGeneration);
   window.addEventListener('focus',refreshQuotes);
   window.addEventListener('online',refreshQuotes);
