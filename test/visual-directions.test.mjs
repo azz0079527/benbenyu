@@ -34,6 +34,15 @@ test('视觉请求省略空资料，保留其他非空字段与风格原值，�
   assert.ok(!visualStylePromptV2({...lab,setsConfirmation:'',temperatureRange:''}).includes('已确认视觉资料：'));
 });
 
+test('套图视觉方向定义共同的实体场景，逐图独立决定机位',()=>{
+  const p={kind:'sets',product:'透明杯',brief:'1. 产品名称\n透明杯\n2. 核心卖点\n直筒杯身与厚底',market:'中国大陆',platform:'淘宝',language:'简体中文'};
+  const prompt=visualStylePromptV2(p);
+  assert.match(prompt,/sceneComposition[^\n]*场景/);
+  assert.match(prompt,/同一个拍摄场景/);
+  assert.match(prompt,/机位/);
+  assert.doesNotMatch(prompt,/sceneComposition 只写可延展到不同画面的主题氛围/);
+});
+
 test('视觉名称只对相同非空名称去重，冲突保留名称，空值不丢名称',()=>{
   const name='淡紫直筒透明高脚香槟杯';
   const makeBrief=value=>`1. 产品名称\n${value}\n\n2. 核心卖点\n透明杯身\n3. 适用人群\n不应发送的人群建议\n4. 期望场景\n朋友小聚\n5. 具体参数\n口径：42±1MM\n高度：261±1MM\n6. 目标平台及平台风格\n不应发送的平台要求`;
@@ -217,7 +226,7 @@ for(const failure of ['余额不足','写入失败','结算失败','网络失败
   const f=await fixture(t);
   f.price({[visualDirectionFeature]:4});
   if(failure!=='余额不足')f.management.ledger('fixture','adjust',10,0,'fixture');
-  if(failure==='写入失败'){const put=f.store.put;f.store.put=(kind,value)=>{if(kind==='projects')throw Error(failure);return put(kind,value);};}
+  if(failure==='写入失败'){const put=f.store.put;f.store.put=(kind,value)=>{if(kind==='projects'&&value.visualTiming?.status==='succeeded')throw Error(failure);return put(kind,value);};}
   if(failure==='结算失败')f.management.settle=()=>{throw Error(failure);};
   let calls=0;
   await assert.rejects(f.run(async()=>{

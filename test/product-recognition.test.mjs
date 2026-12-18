@@ -32,6 +32,8 @@ test('structured understanding builds the brief from linked visible features and
  assert.equal(out.productUnderstanding.recognition.params.容量.source_ref,'image-1');
  assert.equal(out.productUnderstanding.briefAtAnalysis,out.brief);
  assert.match(recognitionPrompt(p),/不能用于识别本商品颜色、结构或风格/);
+ assert.match(productBriefPrompt({...p,assetPurposes:{}}),/杯脚必须有清楚可见的杯梗和独立底座/);
+ assert.match(productBriefPrompt({...p,assetPurposes:{}}),/不得称为高脚杯或高脚酒杯，应按证据称直身高杯或高球杯/);
 });
 test('missing structures, duplicate links, false references and estimated dimensions are rejected',()=>{
  assert.throws(()=>formatProductBrief({...response(),recognition:undefined},'','',p),/缺少结构化/);

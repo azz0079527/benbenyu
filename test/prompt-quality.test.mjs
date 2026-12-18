@@ -84,7 +84,7 @@ test('同一企划按所选款式判断材质，策划保留单图购买依据',
  const project={...p,multiSku:true,skus:[{id:'g',material:'玻璃',assetIds:['a']},{id:'c',material:'陶瓷',assetIds:['b']}]};
  assert.doesNotMatch(mainPrompt(project,'正面单杯。',{skuIds:['c'],referenceAssetIds:['b']}),/玻璃用光|透明材质表现/);
  assert.match(mainPrompt(project,'正面单杯。',{skuIds:['g']}),/玻璃用光/);
- assert.match(galleryPrompt(p),/真实结构或使用动作能回答买家疑问/);
+ assert.match(galleryPrompt(p),/确定本图推进的一个选购判断及可见商品证据/);
 });
 test('无文案去掉旧文字布局，保留自然留白、光线和位置',()=>{
  const out=mainPrompt({...p,language:'无文案'},'左上角标题：“旧标题”，右侧留文字区，左侧自然留白，侧逆光。');
@@ -104,8 +104,10 @@ test('白底图统一卡片与拍摄说明的背景，场景图保留原样',()=
  const prompt='浅灰背景，木桌，商品居中，左侧柔光。';
  const task={...card,typeId:'white',cateName:'白底商品图',prompt,copySource:newPlanSource('white',prompt),lockedCopy:{headline:'随行',subheadline:'',paramText:''}};
  const photography={key:'x',task:{scene:'灰墙木桌',props:['木桌'],lighting:'侧逆光',camera:'平视'}};
- const out=compileImageExecution(p,task,{photography}).prompt;
- assert.doesNotMatch(out,/浅灰|木桌|灰墙/);
+ const sharedScene='深木台面和橄榄绿釉面砖的餐前调饮台';
+ const project={...p,setsPhotography:{sharedScene,tasks:[{...photography.task,id:task.id}]}};
+ const out=compileImageExecution(project,task).prompt;
+ assert.doesNotMatch(out,/浅灰|木桌|灰墙|橄榄绿釉面砖|整套共用拍摄场景/);
  assert.match(out,/背景采用纯白/);
  assert.match(out,/商品居中，左侧柔光/);
  assert.match(out,/平视/);

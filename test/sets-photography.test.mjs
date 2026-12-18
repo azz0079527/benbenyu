@@ -34,11 +34,12 @@ function fixture({cards=[],free=false}={}){
 }
 const oldCard=(id='old-1',purpose='完整识别商品')=>({id,title:'旧任务',goal:purpose,role:purpose,cateName:'独立主图',outputKind:'main',typeId:'',skuIds:[],referenceAssetIds:['a'],prompt:'保留酒液与气泡，一人手持；旧白花木桌与窗光，原画面保持。',description:'原构图说明',lockedCopy:{headline:'原主标题',subheadline:'原副标题',paramText:''},copyLocked:true,imgNum:1,imgRatio:'1:1',size:'1024x1024',quality:'high'});
 
-test('visual proposes shooting arrangements and planning consumes the selected direction once',async()=>{
+test('visual proposes a shared scene and planning consumes the selected direction once',async()=>{
  const h=fixture();
  const visual=visualStylePromptV2({...h.p,setsPhotography:{principles}});
  assert.ok(!visual.includes(JSON.stringify(principles)));
- assert.match(visual,/sceneComposition 给2–3种相关场景/);
+ assert.match(visual,/同一个拍摄场景/);
+ assert.match(visual,/sceneComposition[^\n]*机位/);
  const p=await h.service.ensureTasks(h.req,h.p,{mode:'plan'});
  assert.deepEqual(h.calls.map(c=>c.key),['photographyTasks']);
  assert.equal(p.setsPhotography.tasks.length,2);
@@ -62,7 +63,7 @@ test('same tasks and notes pass to planning/execution; saved drafts and visual d
  const reviewed=confirmCopyReview(p,{...state.cards[0],updatedAt:state.updatedAt,confirmed:true},'fixture-reviewer');
  const out=compileImageExecution(reviewed,reviewed.cards[0]);
  assert.ok(out.prompt.includes(cards[0].prompt));assert.match(out.prompt,/本图固定拍摄说明/);assert.match(out.prompt,/光线从相机右侧斜上方照入/);
- assert.match(out.prompt,/必要道具":\[\]/);assert.match(out.prompt,/覆盖旧单图提示词、旧整套指导及视觉方向/);
+ assert.match(out.prompt,/道具与配饰":\[\]/);assert.match(out.prompt,/覆盖旧单图提示词、旧整套指导及视觉方向/);
  assert.equal(out.prompt.split('本图固定拍摄说明').length-1,1);assert.ok(out.prompt.endsWith(JSON.stringify(cards[0].lockedCopy)));
  assert.match(out.prompt,/保留酒液与气泡，一人手持/);assert.match(out.prompt,/默认不画香烟/);assert.doesNotMatch(out.prompt,/烟身须平直|烟灰缸/);assert.match(out.prompt,/玻璃用光、本色与局部结构的执行优先级/);
  assert.equal(out.execution.photographyKey,photographyExecutionFor(p,cards[0]).key);assert.deepEqual(p,before);
@@ -94,13 +95,14 @@ test('copy/style edits do not invalidate notes; task, facts, reason, count and i
  h.update(p=>({...p,mainCount:2}));await h.service.ensureTasks(h.req,h.get());assert.equal(h.calls.length,6);
 });
 
-test('interrupted combined call retains preallocated ids; invalid output and ungrounded props are rejected',async()=>{
+test('interrupted combined call retains preallocated ids; invalid output is rejected and decorative props need no source',async()=>{
  const h=fixture();h.failTasks=true;await assert.rejects(h.service.ensureTasks(h.req,h.p,{mode:'plan'}),/fixture interruption/);
  const slots=h.get().setsPhotography.assignment.tasks;assert.equal(slots.length,2);
  h.failTasks=false;await h.service.ensureTasks(h.req,h.get(),{mode:'plan'});assert.deepEqual(h.get().setsPhotography.tasks.map(t=>t.id),slots.map(t=>t.id));
  const row={id:'one',purpose:'固定目的',scene:'展示空间',props:[],lighting:'右上方',camera:'平视',visibleParts:'完整商品'};
  const skeleton=[{id:'one',purpose:'固定目的'}];
- assert.throws(()=>parsePhotographyTasks({tasks:[{...row,props:[{name:'白花',basis:[]}]}]},skeleton,{}),/材料依据/);
+ const decorations=[{name:'白花',basis:[]},{name:'墙面雕塑'}];
+ assert.deepEqual(parsePhotographyTasks({tasks:[{...row,props:decorations}]},skeleton,{})[0].props,[{name:'白花',basis:[]},{name:'墙面雕塑',basis:[]}]);
  assert.throws(()=>parsePhotographyTasks({tasks:[{...row,purpose:'换任务'}]},skeleton,{}),/重新分配/);
  assert.throws(()=>parsePhotographyTasks({tasks:[{...row,id:'other'}]},skeleton,{}),/稳定任务标识/);
  assert.deepEqual(parsePhotographyTasks({tasks:[row]},skeleton,{}).at(0).props,[]);
@@ -144,7 +146,7 @@ test('structured rejection includes exact field and fragment; props only checks 
   [{...base,pose:'托底座'},'tasks[0].pose','托底座'],
   [{...base,purpose:'固定目的 '},'tasks[0].purpose','固定目的 '],
   [{...base,props:{}},'tasks[0].props','{}'],
-  [{...base,props:[{name:'餐盘',basis:[]}]},'tasks[0].props[0].basis','[]'],
+  [{...base,props:[{name:'餐盘',basis:'known'}]},'tasks[0].props[0].basis','known'],
   [{...base,props:[{name:'餐盘',basis:['missing']}]},'tasks[0].props[0].basis[0]','missing'],
   [{...base,props:[{name:'餐盘',basis:['known'],action:'新增动作'}]},'tasks[0].props[0].action','新增动作']
  ];

@@ -22,6 +22,12 @@ export function selectedDirection(project) {
   return (project.styleDirections || []).find(d => directionId(d) === project.selectedStyleDirectionId);
 }
 
+export function selectedSetsScene(project) {
+  const direction = selectedDirection(project);
+  return project.kind==='sets'&&direction?.sharedSceneVersion===1&&!project.setsVisualNeedsReview&&!project.selectedStyleDirection?.needsReview
+    ? direction.sceneComposition : '';
+}
+
 export function manualStyle(project) {
   if (typeof project.styleManual === 'string') return project.styleManual;
   const style = project.style || '';
@@ -62,4 +68,4 @@ export function directionPlanningInput(project) {
   }:null};
 }
 
-export const directionPlanningRules = '用户最新明确的风格要求优先。已选方向确定整套主题、用色关系和字体气质。标记 needsReview 的方向仅作为未核对参考。字体与版式为空时采用平台可读的默认层级，不发明该方向的字体规范。未单列主题时不将名称当成已定主题。场景与构图方向是参考，逐图卖点、实际文案及构图由本步骤确定，不继承固定机位。';
+export const directionPlanningRules = '用户最新明确的风格要求优先。已选方向仅确定整套主题与抽象氛围。方向中若包含具体背景、颜色、道具、场景关系或拍法，仅视为参考，由逐图策划按本图任务独立决定是否采用。标记 needsReview 的方向仅作为未核对参考。字体与版式为空时采用平台可读的默认层级，不发明该方向的字体规范。未单列主题时不将名称当成已定主题。场景与构图方向是参考，逐图卖点、实际文案及构图由本步骤确定，不继承固定机位。';

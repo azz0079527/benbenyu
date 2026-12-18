@@ -171,6 +171,13 @@ if(!store.get('assets','sample-product')){
 }
 // Never silently replay external requests after an interrupted process.
 for(const j of store.list('jobs')) if(['running','queued'].includes(j.status))store.put('jobs',{...j,status:'failed',error:'服务已重启，任务执行中断。请检查结果后手动重试。',updatedAt:now()});
+for(const project of store.list('projects')){
+  for(const key of ['analysisTiming','visualTiming','strategyTiming']){
+    if(project[key]?.status!=='running')continue;
+    project[key]={...project[key],status:'failed',completedAt:now(),error:'服务已重启，分析中断，请手动重试。'};
+    store.put('projects',project);
+  }
+}
 // Move the former generated sixth section out of the editable product brief.
 for(const p of store.list('projects')){
   const splitVisual=p.analysisSource==='ai'&&p.styleDirections?.length&&p.brief?.includes('\n\n6. 视觉风格');
@@ -764,7 +771,9 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
         const strategyInput=setsPurchaseStrategyInput(current);
         if(!strategyInput.basis.length)fail(400,'商品简报缺少可引用的卖点或规格，请补充后生成策略文案。');
         activeSetsStrategies.add(current.id);
+        const strategyStartedAt=now();
         try{
+          store.put('projects',{...find('projects',current.id),strategyTiming:{status:'running',startedAt:strategyStartedAt,model:cfg('strategy').textModel}});
           const strategyProject={...current,setsCopyWorkflow:true};
           const inputKey=setsStrategyKey(strategyProject);
           const result=await setsPlanning.text(req,strategyProject,'strategy',setsPurchaseStrategyPrompt(strategyProject,strategyInput),refs,
@@ -778,7 +787,15 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
             return json(res,200,latest);
           }
           return json(res,200,store.put('projects',markSetsDownstreamForReview({...latest,setsStrategy:{inputKey,result,selectedId:null},updatedAt:now()})));
-        }finally{activeSetsStrategies.delete(current.id);}
+        }catch(error){
+          const latest=find('projects',current.id);
+          store.put('projects',{...latest,strategyTiming:{...latest.strategyTiming,status:'failed',completedAt:now(),error:text(error.message,500)}});
+          throw error;
+        }finally{
+          const latest=find('projects',current.id);
+          if(latest.strategyTiming?.status==='running')store.put('projects',{...latest,strategyTiming:{...latest.strategyTiming,status:'succeeded',completedAt:now()}});
+          activeSetsStrategies.delete(current.id);
+        }
       }
       if(req.method==='GET'&&action==='confirm-copy-conflict')return json(res,200,copyReviewState(find('projects',project.id)));
       if(req.method==='POST'&&action==='confirm-copy-conflict'){
@@ -959,6 +976,7 @@ const server=http.createServer((req,res)=>requestContext.run({req},async()=>{
             };
             const recordedSettings=visual?cfg('visual'):cfg('help');
             const recordedModel=recordedSettings.textModel;
+            store.put('projects',{...find('projects',project.id),[timingKey]:{startedAt:analysisStartedAt,status:'running',model:recordedModel}});
             let out;
             try{out=visual?formatStyleDirections(await textPlan(recordedSettings,visualStylePrompt(project),refs)):formatProductBrief(await (project.kind==='sets'?setsBriefPlan(recordedSettings,project,refs,{onTiming:onAnalysisTiming}):textPlan(recordedSettings,productBriefPrompt(project),refs)),project.material,project.temperatureRange,project,{legacy:true});}
             catch(e){const latest=find('projects',project.id);store.put('projects',{...latest,[timingKey]:{startedAt:analysisStartedAt,completedAt:now(),durationMs:Math.round(performance.now()-analysisStart),status:'failed',model:recordedModel,...(Object.keys(modelCalls).length?{modelCalls}:{}),error:text(e.message,500)}});throw e;}

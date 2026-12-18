@@ -18,7 +18,7 @@ function plan(project=p,lockedCopy=copy){
  return structuredPlan({globalVisualDirection:'宋体，深蓝色',items:[item]},project,config).cards[0];
 }
 test('视觉方向只定整体风格，逐图策划要求独立可编辑的两行相对排版',()=>{
- assert.match(visualStylePromptV2(p),/主副标题字重层级、文字配色.*不规定逐图字号坐标/);
+ assert.match(visualStylePromptV2(p),/整体文字气质，具体颜色、字体、字重、位置、大小和版式交逐图策划/);
  const prompt=galleryPrompt(p);
  for(const text of ['主标题排版：','副标题排版：','字高约占画布宽度的具体百分比','距边缘的比例','可用行宽和换行方式','主副标题间距','手机可读'])assert.ok(prompt.includes(text));
  for(const other of [{...p,language:'无文案'},{...p,kind:'aplus',setsCopyWorkflow:false},{...p,setsCopyWorkflow:false}])assert.doesNotMatch(galleryPrompt(other),/主标题排版：|副标题排版：/);

@@ -15,7 +15,7 @@ async function analyzeChart(project,specs,reviewNotes=''){
  return formatProductBrief(out,'','',project,{legacy:true});
 }
 
-test('常规套图采用清晰的参数图原值，锁定时允许单位大小写不同',async()=>{
+test('常规套图采用清晰的参数图原值，锁定时允许单位大小写和单位前空格不同',async()=>{
  const out=await analyzeChart(sets,'杯口直径：42±1mm\n容量：285mL\n容量：285ml\n重量：136g');
  assert.equal(out.specs,'杯口直径：42±1MM\n容量：285ML\n重量：136G');
  assert.equal(out.reviewNotes,'');
@@ -23,7 +23,10 @@ test('常规套图采用清晰的参数图原值，锁定时允许单位大小�
  const prompt='展示杯身及已确认的规格。';
  const card={typeId:'specs',prompt,copySource:newPlanSource('specs-test',prompt),lockedCopy:{headline:'规格',subheadline:'',paramText:'容量：285ml\n重量：136g'}};
  assert.equal(setsCopy(p,card).paramText,'容量：285ML\n重量：136G');
- assert.throws(()=>setsCopy(p,{...card,lockedCopy:{...card.lockedCopy,paramText:'容量：286ML'}}),/未确认规格/);
+ const withParameters=paramText=>({...card,lockedCopy:{...card.lockedCopy,paramText}});
+ assert.equal(setsCopy(p,withParameters('容量：285 ML\n重量：136 g')).paramText,'容量：285 ML\n重量：136 G');
+ assert.throws(()=>setsCopy(p,withParameters('容量：286 ML')),/未确认规格/);
+ assert.throws(()=>setsCopy(p,withParameters('重量：285 ML')),/参数文案须逐行/);
  assert.deepEqual(confirmedSpecs({...p,assetIds:['photo']}),[]);
 });
 

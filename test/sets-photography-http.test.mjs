@@ -11,8 +11,18 @@ import {authenticatedFetch} from './helpers/authenticated-fetch.mjs';
 test('local mock HTTP workflow caches photography, retains ids on replan, and sends the same notes to image execution',async t=>{
  const directory=await mkdtemp(join(tmpdir(),'sets-photography-http-'));const calls=[];const images=[];
  const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNeoAAAAASUVORK5CYII=';
+ const sharedScene='餐前调饮台，深木台面与橄榄绿釉面砖，暖侧灯';
+ const alternateScenes=['晨间早餐桌，浅色亚麻桌布','朋友小聚餐边柜，哑光石材'];
+ const shots=[
+  {scene:'调饮台正前方，釉面砖后景衬出完整杯身',camera:'台面以上平视，完整杯身'},
+  {scene:'同一台面右侧，木纹接触面衬出杯底',camera:'沿台面近摄底部'},
+  {scene:'同一调饮台的餐巾边缘，保留木纹作为参照',camera:'由上方俯视杯沿'},
+  {scene:'同一釉面砖的虚化区承托规格留白',camera:'从台面外侧正视杯身'}
+ ];
  const principles={purpose:'商品本体展示',scenes:'不布置装饰的展示空间',props:'不加装饰道具',lighting:'相机右上方来光',camera:'商品中部高度，轻微俯角',visibleParts:'完整外形与连接处'};
  let rejectReview=true;
+ let releaseText;
+ let holdText=false;
  const model=createServer(async(req,res)=>{
   try{let raw='';for await(const b of req)raw+=b;res.setHeader('Content-Type','application/json');
    if(req.url.includes('/images/')){const payload=new Response(raw,{headers:{'content-type':req.headers['content-type']}});
@@ -21,7 +31,7 @@ test('local mock HTTP workflow caches photography, retains ids on replan, and se
    let result;
    if(prompt.includes('本次只生成电商套图策略文案')){calls.push('strategy');result={creativeStrategy:purchaseStrategyFixture()};}
    else if(prompt.startsWith('仅生成三个供选择的整套视觉方向')){
-    calls.push('visual');assert.ok(!prompt.includes(JSON.stringify(principles)));result={styleDirections:['简约','安静','轻快'].map((name,i)=>({title:name,theme:name+'表达',concept:'采用'+name+'气质配色',visualHook:'外形'+i,palette:['灰','米','蓝'][i],lighting:'遵守右上方来光',typography:'简洁字体'+i,sceneComposition:'遵守拍摄原则'}))};
+    calls.push('visual');assert.ok(!prompt.includes(JSON.stringify(principles)));result={styleDirections:['简约','安静','轻快'].map((name,i)=>({title:name,theme:name+'表达',concept:'采用'+name+'气质配色',visualHook:'外形'+i,palette:['灰','米','蓝'][i],lighting:'遵守右上方来光',typography:'简洁字体'+i,sceneComposition:[sharedScene,...alternateScenes][i]}))};
    }else if(prompt.startsWith('你是电商营销画面审核')){
     calls.push('marketing');
     const line=prompt.split('\n').find(value=>value.startsWith('{"confirmedFacts"'));
@@ -30,8 +40,11 @@ test('local mock HTTP workflow caches photography, retains ids on replan, and se
    }else if(prompt.startsWith('为电商商品策划整套')){
     calls.push('cards');const fixed=JSON.parse(prompt.split('只返回JSON：')[1].split('。以上为本次')[0]).items;
     assert.ok(fixed.every(slot=>!('imgNum' in slot)&&!('directionInstanceId' in slot)&&!('prompt' in slot)));
-    result={globalVisualDirection:'传播主题：已知外形',items:fixed.map((s,i)=>({taskId:s.taskId,role:s.role||'呈现商品已知外形'+i,photography:{scene:'居家简餐',props:[{name:'餐盘',basis:['briefReference：搭配分享类餐食']}],lighting:principles.lighting,camera:principles.camera,visibleParts:principles.visibleParts},description:'原构图'+i,prompt:'原稿场景和用光'+i,referenceImageNumbers:[1],lockedCopy:{headline:'',subheadline:'',paramText:''}}))};
+    assert.ok(prompt.includes(sharedScene));
+    for(const scene of alternateScenes)assert.ok(!prompt.includes(scene));
+    result={globalVisualDirection:'传播主题：已知外形',sharedScene,items:fixed.map((s,i)=>({taskId:s.taskId,role:s.role||'呈现商品已知外形'+i,photography:{...shots[i],props:[{name:'餐盘',basis:['briefReference：搭配分享类餐食']},{name:'背景折面板',basis:[]}],lighting:principles.lighting,visibleParts:principles.visibleParts},description:'原构图'+i,prompt:'原稿场景和用光'+i,referenceImageNumbers:[1],lockedCopy:{headline:'',subheadline:'',paramText:''}}))};
    }else throw Error('Unexpected mock text request '+prompt.slice(0,40));
+   if(holdText)await new Promise(resolve=>{releaseText=resolve;});
    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(result)}}]}));
   }catch(e){res.statusCode=500;res.end(JSON.stringify({error:e.message}));}
  });
@@ -61,15 +74,34 @@ test('local mock HTTP workflow caches photography, retains ids on replan, and se
  assert.ok(changed.assets.some(asset=>asset.id===a.id));
  const prices=(await api('/api/admin/overview')).prices;await api('/api/admin/prices','POST',{prices:{...prices,text_visual_direction:0}});
  let p=await api('/api/projects','POST',{kind:'sets',product:'透明杯',evidenceSellingPoints:'杯身透明',brief:'2. 核心卖点\n杯身透明\n\n4. 期望场景\n朋友小聚，搭配分享类餐食\n\n5. 具体参数\n未提供',language:'无文案',assetIds:[a.id],mainCount:1,detailCount:3,planningMode:'smart',textMode:'live',mode:'live',researchEnabled:false,visualReviewEnabled:false},201);
- p=await api(`/api/projects/${p.id}/strategy`,'POST',{updatedAt:p.updatedAt});p=await api(`/api/projects/${p.id}/select-strategy`,'POST',{updatedAt:p.updatedAt,selectedId:'a'});
+ holdText=true;
+ const strategyRequest=api(`/api/projects/${p.id}/strategy`,'POST',{updatedAt:p.updatedAt});
+ for(let i=0;!releaseText&&i<200;i++)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.ok(releaseText,'strategy request reached model');
+ assert.equal((await api(`/api/projects/${p.id}`)).strategyTiming.status,'running');
+ holdText=false;releaseText();releaseText=null;
+ p=await strategyRequest;
+ assert.equal((await api(`/api/projects/${p.id}`)).strategyTiming.status,'succeeded');
+ p=await api(`/api/projects/${p.id}/select-strategy`,'POST',{updatedAt:p.updatedAt,selectedId:'a'});
  assert.deepEqual(calls,['strategy'],'selecting why-to-buy must not call photography');
- p=(await api(`/api/projects/${p.id}/visual`,'POST',{})).project;
+ holdText=true;
+ const visualRequest=api(`/api/projects/${p.id}/visual`,'POST',{});
+ for(let i=0;!releaseText&&i<200;i++)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.ok(releaseText,'visual request reached model');
+ assert.equal((await api(`/api/projects/${p.id}`)).visualTiming.status,'running');
+ holdText=false;releaseText();releaseText=null;
+ p=(await visualRequest).project;
+ assert.equal(p.visualTiming.status,'succeeded');
+ assert.equal(p.styleDirections[0].sceneComposition,sharedScene);
+ assert.equal(p.styleDirections[0].sharedSceneVersion,1);
  assert.deepEqual(calls,['strategy','visual']);assert.equal(p.setsPhotography?.tasks,undefined);
  p=await api(`/api/projects/${p.id}`,'PUT',{...p,selectedStyleDirectionId:p.styleDirections[0].directionUid});
  p=await api(`/api/projects/${p.id}/plan`,'POST',{});
  assert.deepEqual(calls,['strategy','visual','cards']);
  assert.equal(p.cards[0].name,'呈现商品已知外形0');
- assert.deepEqual(p.setsPhotography.tasks[0].props[0].basis,['brief-scene']);
+ assert.equal(p.setsPhotography.sharedScene,sharedScene);
+ assert.deepEqual(p.setsPhotography.tasks.map(({scene,camera})=>({scene,camera})),shots);
+ assert.deepEqual(p.setsPhotography.tasks[0].props,[{name:'餐盘',basis:['brief-scene']},{name:'背景折面板',basis:[]}]);
  const ids=p.cards.map(c=>c.id),tasks=structuredClone(p.setsPhotography.tasks);
  p=await api(`/api/projects/${p.id}/plan`,'POST',{});assert.deepEqual(p.cards.map(c=>c.id),ids);assert.deepEqual(p.setsPhotography.tasks,tasks);
  assert.deepEqual(calls,['strategy','visual','cards','cards']);
@@ -87,7 +119,14 @@ test('local mock HTTP workflow caches photography, retains ids on replan, and se
  assert.deepEqual(await viewState('workspace',workBefore),{unchanged:true});
  const beforeGeneration=await api('/api/state');
  const result=await api(`/api/projects/${p.id}/generate`,'POST',{updatedAt:p.updatedAt,cardIds:ids},202);
- assert.equal(result.jobs.length,4);for(const j of result.jobs){assert.ok(j.prompt.includes('本图固定拍摄说明'));assert.ok(j.prompt.includes('相机右上方来光'));assert.ok(j.execution.photographyKey);}
+ assert.equal(result.jobs.length,4);
+ for(const j of result.jobs){
+  const shot=shots[ids.indexOf(j.cardId)];
+  assert.ok(j.prompt.includes('整套共用拍摄场景：'+sharedScene));
+  assert.ok(j.prompt.includes(shot.scene));assert.ok(j.prompt.includes(shot.camera));
+  assert.ok(j.prompt.includes('本图固定拍摄说明'));assert.ok(j.prompt.includes('相机右上方来光'));
+  assert.ok(j.prompt.includes('背景折面板'));assert.ok(j.prompt.includes('配饰不得遮挡商品'));assert.ok(j.execution.photographyKey);
+ }
  p=await api(`/api/projects/${p.id}`);assert.deepEqual(p.cards.map(c=>({id:c.id,prompt:c.prompt,copy:c.lockedCopy})),originals);assert.equal(calls.at(-1),'cards');
  for(let i=0;i<400;i++){const s=await api('/api/state');const jobs=s.jobs.filter(j=>j.batchId===result.batchId);if(jobs.length===4&&jobs.every(j=>['succeeded','failed'].includes(j.status))){assert.ok(jobs.every(j=>j.status==='succeeded'),JSON.stringify(jobs.map(j=>j.error)));break;}await new Promise(r=>setTimeout(r,50));}
  const update=await deltaFrom(beforeGeneration),full=await api('/api/state');

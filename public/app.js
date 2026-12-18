@@ -748,6 +748,7 @@ async function refresh({poll=false,navigation=false,workspace=false,gallery=fals
   else if(navigation){returnSnapshots.sets=null;returnSnapshots.aplus=null;}
   state={...snapshot,assets:snapshot.assets.slice(),config:{...snapshot.config}};
   pollSnapshots.set(state,{view,snapshot,aplus});
+  restoreProductAnalyses();
   // A page switch alone must not invalidate the generation quote.
   const progressChanged=next.setsPage&&JSON.stringify(previous?.setsPage?.feedback)!==JSON.stringify(next.setsPage.feedback);
   if(!next.delta||next.delta.jobs||next.delta.batches||progressChanged)window.dispatchEvent?.(new Event('shelfie-generation-updated'));
@@ -891,7 +892,7 @@ function strategyThemeAndUncertainties(strategy){
 
 const strategyGeneratingProjects=new Set();
 function updateStrategyLoading(){
- const loading=!!draft&&strategyGeneratingProjects.has(draft.id);
+ const loading=!!draft&&(strategyGeneratingProjects.has(draft.id)||analysisRuns.get(draft.id+':strategy')?.status==='running');
  document.querySelectorAll('.sets-strategy-options').forEach(section=>{
   section.querySelector('[data-strategy-idle]').hidden=loading;
   section.querySelector('[data-strategy-loading]').hidden=!loading;
@@ -1010,12 +1011,33 @@ function setsVisualChoices(p){
  ${(p.styleDirections||[]).map(d=>'<article><h3>'+esc(d.title)+'</h3>'+setsDirectionDetails(d)+btn('choose-direction',p.selectedStyleDirectionId===directionId(d)?(p.selectedStyleDirection?.needsReview?'重新确认方向':'已选中'):'选用此方向','outline','data-id="'+esc(directionId(d))+'" '+(p.setsVisualNeedsReview?'disabled':''))+'</article>').join('')}</div></details>`;
 }
 function setsVisualDrawer(p){return '<button class="plan-drawer-tab sets-visual-tab" data-action="open-sets-visual" aria-expanded="'+setsVisualOpen+'">✣<span>策略与视觉方向</span></button><aside class="plan-drawer sets-visual-drawer '+(setsVisualOpen?'is-open':'')+'" '+(setsVisualOpen?'':'hidden')+' aria-label="策略与视觉方向"><header class="plan-drawer-header"><div><h2>策略与视觉方向</h2><p>选定购买动机后探索三个视觉方向</p></div>'+btn('close-sets-visual','×','text-button','aria-label="关闭视觉方向"')+'</header><div class="plan-drawer-scroll">'+(analysisRuns.get(p.id+':analyze')?.status==='running'?'<p role="status">正在探索，请稍候…</p>':'')+setsStrategyOptions(p)+setsVisualChoices(p)+(p.unappliedVisualResult?'<section aria-label="待核对视觉结果"><h3>上次视觉结果（资料已变化）</h3><p>'+esc(p.unappliedVisualResult.reason)+'</p>'+p.unappliedVisualResult.styleDirections.map(d=>'<article><h3>'+esc(d.title)+'</h3>'+setsDirectionDetails(d)+'</article>').join('')+'</section>':'')+'<details open><summary>自定义风格</summary>'+field('风格描述（可编辑）','<textarea data-field="style" rows="5">'+esc(manualStyle(p))+'</textarea>')+'</details><div data-server-content-host>'+serverContentPanel(p)+'</div></div></aside>';}
-function setsDirectionDetails(direction){const row=directionForDisplay(direction);return '<details><summary>查看方向详情</summary><dl>'+Object.entries(directionFields).map(([key,label])=>'<dt>'+esc(label)+'</dt><dd>'+esc(row[key])+'</dd>').join('')+'</dl></details>';}
+function setsDirectionDetails(direction){const row=directionForDisplay(direction);return '<details><summary>查看方向详情</summary><dl>'+Object.entries(directionFields).map(([key,label])=>'<dt>'+esc(key==='sceneComposition'?'整套拍摄场景':label)+'</dt><dd>'+esc(row[key])+'</dd>').join('')+'</dl></details>';}
 function styleExploration(p){return `<div class="row spread"><h3 class="small-title workflow-step-title"><b class="workflow-step-number">2</b>视觉探索</h3><div class="row">${btn('visual-analyze','AI帮写','text-button')}${btn('visual-monitor','耗时监控','text-button')}</div></div><p class="muted">按需推荐视觉方向，不影响直接生成套图方案；选中后才作为策划参考。</p>${p.styleDirections?.length?`<div class="style-options ai-style-options" aria-label="AI 视觉方向">${p.styleDirections.map((d,i)=>`<button data-action="choose-direction" data-id="${esc(d.id)}" class="style-option ${p.selectedStyleDirectionId===d.id?'chosen':''}" aria-pressed="${p.selectedStyleDirectionId===d.id}"><i style="background:${['#9baa91','#d9b99a','#99b2c4'][i%3]}"></i><span>${esc(d.title)}</span></button>`).join('')}</div>`:''}`;}
 let monitorKind='analyze';
 function monitorData(){return draft?analysisRuns.get(draft.id+':'+monitorKind)||draft[monitorKind==='visual'?'visualTiming':'analysisTiming']:null;}
 function monitorContent(){const t=monitorData();if(!t)return '<p class="muted">暂无计时记录。下次点击 AI帮写后，会自动显示实时耗时。</p>';const running=t.status==='running';return `<div class="analysis-clock">${seconds(running?performance.now()-t.clockStart:t.totalMs??t.durationMs)}</div><p>${esc(t.status==='unknown'?'结果待确认':running?'AI帮写进行中':t.status==='failed'?'本次未完成':t.source==='manual'?(t.phase||'当前为手动资料模式，原有商品资料已保留。'):'AI帮写已完成')}</p><dl class="monitor-details"><dt>开始时间</dt><dd>${esc(new Date(t.startedAt).toLocaleString('zh-CN'))}</dd><dt>模型</dt><dd>${esc(t.model||state.settings.textModel)}</dd><dt>当前阶段</dt><dd>${esc(t.phase||(running?'等待模型返回':t.status==='failed'?'请求失败':'结果已保存'))}</dd>${!running&&Number.isFinite(t.durationMs)?`<dt>服务端识图与解析</dt><dd>${seconds(t.durationMs)}</dd>`:''}${t.error?`<dt>错误信息</dt><dd>${esc(t.error)}</dd>`:''}${t.uiErrorDetail?`<dt>页面异常详情</dt><dd>${esc(t.uiErrorDetail)}</dd>`:''}</dl><p class="muted">实时总耗时从点击 AI帮写开始，包含保存资料、请求及结果回填。服务端耗时包含图片准备、模型请求和结果解析，不代表模型内部纯推理时间。刷新后保留最近一次服务端记录。</p>`;}
-function projectAnalysisRunning(id){return ['analyze','visual'].some(kind=>analysisRuns.get(id+':'+kind)?.status==='running');}
+function restoreProductAnalyses(){
+ for(const project of state.projects){
+  for(const kind of ['analyze','visual','strategy']){
+   if(kind==='strategy'&&strategyGeneratingProjects.has(project.id))continue;
+   const timingKey=kind==='strategy'?'strategyTiming':kind==='visual'?'visualTiming':'analysisTiming';
+   const timing=project[timingKey],key=project.id+':'+kind,previous=analysisRuns.get(key);
+   if(!timing||previous&&!previous.restored)continue;
+   if(timing.status!=='running'&&!previous)continue;
+   const sameRun=previous?.startedAt===timing.startedAt;
+   const changed=!sameRun||previous?.status!==timing.status;
+   analysisRuns.set(key,{...timing,projectId:project.id,projectKind:project.kind,product:project.product,restored:true,seen:sameRun?previous.seen:false,clockStart:performance.now()-Math.max(0,Date.now()-Date.parse(timing.startedAt)),totalMs:timing.durationMs});
+   if(draft?.id!==project.id)continue;
+   if(timing.status==='running')draft[timingKey]=timing;
+   else if(changed&&!dirty&&!hasSaveConflict(draft)){
+    draft=structuredClone(project);
+    analysisRuns.get(key).seen=true;
+    render();
+   }
+  }
+ }
+}
+function projectAnalysisRunning(id){return ['analyze','visual','strategy'].some(kind=>analysisRuns.get(id+':'+kind)?.status==='running');}
 function analysisReturnProject(kind){const runs=[...analysisRuns.values()].filter(r=>r.projectKind===kind&&(r.status==='running'||!r.seen)).sort((a,b)=>b.clockStart-a.clockStart);return runs.map(r=>state.projects.find(p=>p.id===r.projectId)).find(Boolean);}
 function updateAnalysisNotice(){
  const entries=[...analysisRuns.entries()];
@@ -1024,14 +1046,14 @@ function updateAnalysisNotice(){
  const entry=running||finished;
  let notice=document.querySelector('#ai-analysis-notice');
  if(!entry){notice?.remove();return;}
- const [key,run]=entry,kind=key.endsWith(':visual')?'visual':'analyze';
+ const [key,run]=entry,kind=key.endsWith(':strategy')?'strategy':key.endsWith(':visual')?'visual':'analyze';
  if(!notice){notice=document.createElement('div');notice.id='ai-analysis-notice';notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');}
  const header=document.querySelector('.results-panel > .shared-results-header');
  if(header){
   if(header.nextElementSibling!==notice)header.after(notice);
  }else if(notice.parentElement!==document.body)document.body.appendChild(notice);
  const label=(names[run.projectKind]||'')+(run.product?' · '+run.product:'');
- const message=(label?label+' · ':'')+(run.status==='unknown'?'结果待确认':running?(kind==='visual'?'AI正在分析视觉方向，请稍候…':'AI正在分析核心卖点，请稍候…'):run.status==='failed'?'AI帮写未完成':run.source==='manual'?(run.phase||'当前为手动资料模式，原有商品资料已保留。'):'AI帮写已完成');
+ const message=(label?label+' · ':'')+(run.status==='unknown'?'结果待确认':running?(kind==='strategy'?'AI正在生成策略文案，请稍候…':kind==='visual'?'AI正在分析视觉方向，请稍候…':'AI正在分析核心卖点，请稍候…'):run.status==='failed'?'AI帮写未完成':run.source==='manual'?(run.phase||'当前为手动资料模式，原有商品资料已保留。'):'AI帮写已完成');
  const signature=key+':'+run.status+':'+(run.projectId===draft?.id)+':'+message;
  if(notice.dataset.message!==signature){notice.dataset.message=signature;notice.innerHTML=(running?'<span class="ai-analysis-spinner" aria-hidden="true"></span>':'')+'<span>'+esc(message)+'</span>'+(run.projectKind&&run.projectId!==draft?.id?'<button data-action="view-analysis" data-id="'+esc(run.projectId)+'">'+(running?'查看进度':'点击查看')+'</button>':'')+(!running?'<button data-action="dismiss-analysis" data-key="'+esc(key)+'" aria-label="关闭分析提示">×</button>':'');}
 }
@@ -2269,8 +2291,9 @@ function updatePolledResults(el,markup){
  }else el.innerHTML=markup;
  resultPollMarkup.set(el,markup);
 }
-setInterval(async()=>{if(workspaceSuspended||preparingServerContent()||location.hash.split('/')[0]==='#sets-lab'||statePollPending||document.hidden)return;const pollDraft=draft,pollTicket=currentDraftTicket(),pollEditVersion=planningEditVersion(pollDraft),pollUnsaved=unconfirmedPlanningInput(pollDraft);statePollPending=true;try{const hadPlanning=draft?.planningStatus==='running';const active=hadPlanning||state.setsPage?.active||state.history?.active||state.projects.some(p=>p.planningStatus==='running')||[...state.jobs,...(state.talentJobs||[])].some(j=>['queued','running'].includes(j.status)||j.visualReview?.status==='running');if(!active)return;
+setInterval(async()=>{if(workspaceSuspended||preparingServerContent()||location.hash.split('/')[0]==='#sets-lab'||statePollPending||document.hidden)return;const pollDraft=draft,pollTicket=currentDraftTicket(),pollEditVersion=planningEditVersion(pollDraft),pollUnsaved=unconfirmedPlanningInput(pollDraft);statePollPending=true;try{const hadPlanning=draft?.planningStatus==='running';const active=hadPlanning||[...analysisRuns.values()].some(r=>r.status==='running')||state.projects.some(p=>p.analysisTiming?.status==='running'||p.visualTiming?.status==='running'||p.strategyTiming?.status==='running')||state.setsPage?.active||state.history?.active||state.projects.some(p=>p.planningStatus==='running')||[...state.jobs,...(state.talentJobs||[])].some(j=>['queued','running'].includes(j.status)||j.visualReview?.status==='running');if(!active)return;
   if(await refresh({poll:true})===false||!acceptsDraftReply(pollTicket))return;
+  updateBadges();
   if(hadPlanning)reconcilePlanningPoll(pollDraft,pollTicket,pollEditVersion,pollUnsaved,state.projects.find(p=>p.id===pollDraft.id));globalThis.ShelfieTalents?.refresh(clothingContext());if(['sets','clothing','aplus','replica','smart','highlights','closeup','whitebg','retouch','anyedit','aiediting','single','video'].includes(route)){if(route==='aiediting')globalThis.ShelfieEditing.refresh();if(['whitebg','highlights','closeup'].includes(route))globalThis.ShelfieWhitebg.refresh();if(route==='retouch')globalThis.ShelfieRetouch.refresh();if(route==='anyedit')globalThis.ShelfieAnyedit.refresh();if(route==='smart')globalThis.ShelfieSmart.refresh();if(route==='replica')globalThis.ShelfieReplica.refresh();if(route==='clothing')refreshGallery();const el=$('#project-results');if(el&&(draft?.kind!=='aplus'||aplusResultTab==='results')){updatePolledResults(el,projectResultsView());}updateGenerationFeedback();}else if(['history','home','assets','my'].includes(route)&&!(route==='my'&&location.hash.split('/')[1]==='profile'))render();}catch{}finally{statePollPending=false;}},1500);
 
 
